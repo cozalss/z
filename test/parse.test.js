@@ -97,6 +97,7 @@ test('compares references by their digits only', async () => {
 test('a zero or missing price is no price, so it can never look like a bargain', () => {
   const page = structuredClone(fixture('page-listed.json'));
   page.product.detail.colors[0].price = 0;
+  for (const size of page.product.detail.colors[0].sizes) size.price = 0;
   assert.deepEqual(parseProductPage(page, STORE), []);
 
   const sized = structuredClone(fixture('page-listed.json'));
@@ -112,4 +113,22 @@ test('"back soon" and "coming soon" sizes cannot be bought; unknown values count
   assert.equal(isBuyable('out_of_stock'), false);
   assert.equal(isBuyable('low_on_stock'), true);
   assert.equal(isBuyable('something_new'), true, 'a false alarm is cheaper than a missed one');
+});
+
+test('a reference with a leading zero is still the watched one, and availability casing does not matter', async () => {
+  const { isBuyable, sameRef } = await import('../src/parse.js');
+
+  assert.equal(sameRef('06318/023', '6318/023'), true);
+  assert.equal(isBuyable('OUT_OF_STOCK'), false);
+  assert.equal(isBuyable('In_Stock'), true);
+});
+
+test('prices are read from the fallback fields when the usual one is missing', () => {
+  const page = structuredClone(fixture('page-listed.json'));
+  delete page.product.detail.colors[0].price;
+  assert.equal(parseProductPage(page, STORE)[0].price, 6290, 'the lowest size price stands in for the colour price');
+
+  const grid = structuredClone(fixture('search-ref.json'));
+  for (const component of Object.values(grid.components)) component.pricing.price = { value: 59000 };
+  assert.equal(parseSearchGrid(grid, STORE)[0].price, 590);
 });

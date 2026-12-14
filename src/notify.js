@@ -16,6 +16,7 @@ const ZARA_URL_PREFIX = 'https://www.zara.com/';
 const PUSHOVER_URL = 'https://api.pushover.net/1/messages.json';
 const TELEGRAM_API = 'https://api.telegram.org';
 const TELEGRAM_SILENT_MAX_PRIORITY = 2; // heartbeats arrive without sound
+const TELEGRAM_BAD_REQUEST = 400;
 // Pushover "emergency" keeps ringing every RETRY seconds until acknowledged, for up to EXPIRE seconds.
 const PUSHOVER_EMERGENCY = Object.freeze({ priority: 2, retry: 30, expire: 3600 });
 const PUSHOVER_PRIORITY_BY_EVENT = Object.freeze({ 5: 2, 4: 1, 3: 0, 2: -1, 1: -2 });
@@ -65,11 +66,11 @@ async function postWithRetry(fetchImpl, url, init, label, retryDelayMs, refusalO
       if (response.ok) {
         const refusal = refusalOf ? await refusalOf(response) : null;
         if (refusal === null) return;
-        lastError = new Error(`${label} isteği reddetti: ${refusal}`);
+        lastError = Object.assign(new Error(`${label} isteği reddetti: ${refusal}`), { status: response.status });
         break;
       }
       const detail = await readErrorDetail(response);
-      lastError = new Error(`${label} HTTP ${response.status}${detail.description ? `: ${detail.description}` : ''}`);
+      lastError = Object.assign(new Error(`${label} HTTP ${response.status}${detail.description ? `: ${detail.description}` : ''}`), { status: response.status });
       if (!isRetryableStatus(response.status)) break;
       if (detail.retryAfterMs !== null) waitMs = Math.max(waitMs, detail.retryAfterMs);
     } catch (error) {
@@ -93,15 +94,21 @@ function postToNtfy({ ntfy, event, fetchImpl, retryDelayMs }) {
 }
 
 /** Sends through the shopper's own Telegram bot. The token is part of the URL, so it is never logged. */
-function postToTelegram({ telegram, event, fetchImpl, retryDelayMs }) {
-  const body = {
-    chat_id: telegram.chatId,
-    text: `${event.title}\n\n${event.message}`,
-    disable_notification: event.priority <= TELEGRAM_SILENT_MAX_PRIORITY,
-    ...(event.url ? { reply_markup: { inline_keyboard: [[{ text: "Zara'da aç", url: event.url }]] } } : {}),
-  };
+async function postToTelegram({ telegram, event, fetchImpl, retryDelayMs }) {
   const url = `${TELEGRAM_API}/bot${telegram.token}/sendMessage`;
-  return postWithRetry(fetchImpl, url, { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, 'Telegram', retryDelayMs, telegramRefusal);
+  const send = (body) =>
+    postWithRetry(fetchImpl, url, { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, 'Telegram', retryDelayMs, telegramRefusal);
+  const text = `${event.title}\n\n${event.message}`;
+  const plain = { chat_id: telegram.chatId, text, disable_notification: event.priority <= TELEGRAM_SILENT_MAX_PRIORITY };
+  if (!event.url) return send(plain);
+  try {
+    await send({ ...plain, reply_markup: { inline_keyboard: [[{ text: "Zara'da aç", url: event.url }]] } });
+  } catch (error) {
+    // Telegram refuses the whole message when it dislikes the button (e.g. its URL): the alert itself
+    // must still arrive, so it goes again without the button, the link in the text.
+    if (error.status !== TELEGRAM_BAD_REQUEST) throw error;
+    await send({ ...plain, text: `${text}\n\n${event.url}` });
+  }
 }
 
 function postToPushover({ pushover, event, fetchImpl, retryDelayMs }) {

@@ -118,3 +118,9 @@ test('a search answer whose components are null is an error', async () => {
 
   await assert.rejects(client.searchGrid({ query: 'kaban' }), /components alanı yok/);
 });
+
+test('only Zara\'s own "removed" page counts as a delisting; another JSON 404 is an error', async () => {
+  const { client } = clientWith(() => jsonResponse(404, { message: 'Not found' }));
+
+  await assert.rejects(client.fetchProductPage(PRODUCT), /engelleme sayfası olabilir/);
+});

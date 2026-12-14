@@ -87,9 +87,12 @@ export function createZaraClient({
     for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop += 1) {
       const { status, json } = await request(url);
       if (GONE_STATUSES.has(status)) {
-        // Zara's own "removed" answer is a JSON page. A bot-protection or error page with the same
-        // status is not proof that the product is gone, and must not be read as a delisting.
-        if (!isObject(json)) throw new ZaraHttpError(`Ürün sayfası HTTP ${status} döndü ama yanıt Zara'nın değil (engelleme sayfası olabilir)`, status);
+        // Zara's own "removed" answer is its storefront JSON (it carries a viewName). A bot-protection
+        // or error page with the same status is not proof that the product is gone, and must not be
+        // read as a delisting.
+        if (!isObject(json) || typeof json.viewName !== 'string') {
+          throw new ZaraHttpError(`Ürün sayfası HTTP ${status} döndü ama yanıt Zara'nın değil (engelleme sayfası olabilir)`, status);
+        }
         return { listed: false, json: null };
       }
       if (status === AJAX_REDIRECT_STATUS && json?.location) {

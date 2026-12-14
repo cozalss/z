@@ -80,6 +80,7 @@ function otherColourEvent(watch, offer) {
   return {
     type: 'OTHER_COLOUR',
     watchId: watch.id,
+    offerKey: offer.key, // lets a lost delivery roll the record back, so the note is sent again
     priority: PRIORITY.NORMAL,
     tags: ['art'],
     title: `Başka renkte satışta: ${watch.label}`,
@@ -114,14 +115,16 @@ function firstSightEvent(watch, offers) {
   };
 }
 
-function delistedEvent(watch) {
+function delistedEvent(watch, otherColoursRemain) {
   return {
     type: 'DELISTED',
     watchId: watch.id,
     priority: PRIORITY.LOW,
     tags: ['no_entry_sign'],
     title: `Ürün listeden kalktı: ${watch.label}`,
-    message: 'Ürün artık Zara sitesinde görünmüyor. Takip sürüyor.',
+    message: otherColoursRemain
+      ? 'İstediğin renk artık satışta değil; ürün başka renklerde hâlâ listede. Takip sürüyor.'
+      : 'Ürün artık Zara sitesinde görünmüyor. Takip sürüyor.',
     url: null,
   };
 }
@@ -170,7 +173,9 @@ export function evaluateWatch({ watch, offers, previous: savedState, now, remind
   // Zara may rename the wanted colour, and a sale on it must not slip through the colour filter.
   const followed = isProduct ? offers : wanted;
   // "Listed" means listed in a wanted colour: another colour alone never raises the relisting alarm.
-  const listed = wanted.length > 0;
+  // In an incomplete cycle (one source failed) a missing wanted colour proves nothing: a listing is
+  // never taken back on that evidence, or the next full cycle would ring a false relisting alarm.
+  const listed = wanted.length > 0 || (!complete && previous.listed === true);
   const events = [];
 
   // With no earlier state there is nothing to compare against. A listed product is still reported,
@@ -178,8 +183,8 @@ export function evaluateWatch({ watch, offers, previous: savedState, now, remind
   const isFirstRun = previous.listed === undefined;
   if (isProduct && isFirstRun && offers.length > 0) events.push(firstSightEvent(watch, offers));
   if (isProduct && !isFirstRun) {
-    if (listed && previous.listed !== true) events.push(listedEvent(watch, wanted));
-    if (!listed && previous.listed === true) events.push(delistedEvent(watch));
+    if (wanted.length > 0 && previous.listed !== true) events.push(listedEvent(watch, wanted));
+    if (!listed && previous.listed === true) events.push(delistedEvent(watch, offers.length > 0));
   }
 
   const nextOffers = {};

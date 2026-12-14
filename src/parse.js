@@ -7,7 +7,7 @@
 const NOT_BUYABLE_AVAILABILITY = new Set(['out_of_stock', 'coming_soon', 'back_soon']);
 
 export function isBuyable(availability) {
-  return !NOT_BUYABLE_AVAILABILITY.has(availability);
+  return !NOT_BUYABLE_AVAILABILITY.has(String(availability).toLowerCase());
 }
 
 const KURUS_PER_LIRA = 100;
@@ -30,9 +30,9 @@ export function normalizeSeoId(value) {
  * Only the digits are compared, so a changed separator or a colour suffix cannot hide the product.
  */
 export function sameRef(offerRef, watchRef) {
-  const offerDigits = String(offerRef ?? '').replace(/\D/g, '');
-  const watchDigits = String(watchRef ?? '').replace(/\D/g, '');
-  return watchDigits !== '' && offerDigits.startsWith(watchDigits);
+  const digitsOf = (ref) => String(ref ?? '').replace(/\D/g, '').replace(/^0+/, ''); // "06318/023" is "6318/023"
+  const watchDigits = digitsOf(watchRef);
+  return watchDigits !== '' && digitsOf(offerRef).startsWith(watchDigits);
 }
 
 /** "C06318023700000-I2025" -> "I2025" (I = kış, V = yaz). */
@@ -42,7 +42,7 @@ export function seasonOf(reference) {
 }
 
 export function buildProductUrl(store, keyword, seoId, colorProductId) {
-  const base = `https://www.zara.com/${store.country}/${store.lang}/${keyword}-p${seoId}.html`;
+  const base = `https://www.zara.com/${store.country}/${store.lang}/${encodeURIComponent(keyword)}-p${seoId}.html`;
   return colorProductId ? `${base}?v1=${colorProductId}` : base;
 }
 
@@ -57,7 +57,9 @@ export function parseProductPage(json, store) {
 
   return colors
     .map((color) => {
-      const price = toLira(color.price);
+      // Normally the colour carries the price; should only its sizes carry one, the lowest of them stands in.
+      const sizePrices = (color.sizes ?? []).map((size) => toLira(size.price)).filter((value) => value !== null);
+      const price = toLira(color.price) ?? (sizePrices.length > 0 ? Math.min(...sizePrices) : null);
       return {
         key: `${seoId}:${color.id}`,
         seoId,
@@ -85,7 +87,7 @@ export function parseSearchGrid(json, store) {
     .filter((component) => component?.identifier?.displayReference && component?.seo?.seoProductId)
     .map((component) => {
       const priceInfo = component.pricing?.price;
-      const price = toLira(priceInfo?.current?.value);
+      const price = toLira(priceInfo?.current?.value) ?? toLira(priceInfo?.value);
       const { keyword = '', discernProductId } = component.seo;
       const seoId = normalizeSeoId(component.seo.seoProductId);
       return {

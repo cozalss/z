@@ -432,3 +432,23 @@ test('a state file whose parts have the wrong shape is repaired, a non-object ro
     assert.match(reset.warning, /bozuktu/);
   });
 });
+
+test('when Telegram refuses the button, the alert goes again without it, the link in the text', async () => {
+  const requests = [];
+  const notifier = createNotifier({
+    notify: notifySettings({ ntfy: { enabled: false }, telegram: { enabled: true, token: '123456:abc', chatId: '42' } }),
+    logger: silentLogger,
+    retryDelayMs: 0,
+    fetchImpl: async (url, options) => {
+      const body = JSON.parse(options.body);
+      requests.push(body);
+      return body.reply_markup
+        ? { ok: false, status: 400, text: async () => '{"ok":false,"description":"Bad Request: wrong HTTP URL"}' }
+        : { ok: true, status: 200, text: async () => '{"ok":true}' };
+    },
+  });
+
+  assert.equal((await notifier.send(EVENT)).delivered, true);
+  assert.equal(requests.length, 2);
+  assert.match(requests[1].text, /https:\/\/www\.zara\.com\/tr\/$/);
+});

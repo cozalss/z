@@ -9,34 +9,36 @@ const MAX_SEARCH_PAGES = 3; // 20 results per page; relevant matches rank at the
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Per size, whichever copy says it can be bought, at the lower of the two prices. */
+/**
+ * The cheapest of the candidates that can be bought, else the cheapest of all. The chosen copy is
+ * taken whole, so its price and its availability always come from the same source: "in stock at
+ * 900 TL" and "sold out at 700 TL" must never merge into "in stock at 700 TL".
+ */
+function preferBuyable(candidates, canBuy) {
+  const buyable = candidates.filter(canBuy);
+  return (buyable.length > 0 ? buyable : candidates).reduce((best, candidate) => (candidate.price < best.price ? candidate : best));
+}
+
+const offerCanBeBought = (offer) => offer.sizes.length === 0 || offer.sizes.some((size) => isBuyable(size.availability));
+
 function combineSizes(first, second) {
   const sizes = new Map(first.map((size) => [size.name, size]));
   for (const size of second) {
     const known = sizes.get(size.name);
-    sizes.set(
-      size.name,
-      known === undefined
-        ? size
-        : { name: size.name, availability: isBuyable(known.availability) ? known.availability : size.availability, price: Math.min(known.price, size.price) },
-    );
+    sizes.set(size.name, known === undefined ? size : preferBuyable([known, size], (candidate) => isBuyable(candidate.availability)));
   }
   return [...sizes.values()];
 }
 
 /**
  * Two copies of one offer (the fresh search card and the product page, which Zara's CDN may hold for
- * minutes) can disagree while a sale starts or stock moves. Whatever either copy says could mean
- * "buy now" is kept: a false alarm is cheaper than a missed one.
+ * minutes) can disagree while a sale starts or stock moves. What either copy says could mean "buy now"
+ * is kept, each size as one copy states it: a false alarm is cheaper than a missed one, but a hit
+ * nobody stated is not.
  */
 function combineCopies(first, second) {
-  const cheaper = second.price < first.price ? second : first;
-  return {
-    ...first,
-    price: cheaper.price,
-    oldPrice: cheaper.oldPrice ?? first.oldPrice ?? second.oldPrice,
-    sizes: combineSizes(first.sizes, second.sizes),
-  };
+  const chosen = preferBuyable([first, second], offerCanBeBought);
+  return { ...first, price: chosen.price, oldPrice: chosen.oldPrice, sizes: combineSizes(first.sizes, second.sizes) };
 }
 
 function mergeByKey(offerLists) {
@@ -58,7 +60,10 @@ function assertParsed(parsedCount, rawCount, source) {
 function offersFromPage(page, watch, store) {
   if (!page.listed) return [];
   const parsed = parseProductPage(page.json, store);
-  assertParsed(parsed.length, 1, 'Ürün sayfası');
+  // An explicitly empty colour list is a product with nothing on offer; a missing one is a format change.
+  const colours = page.json.product?.detail?.colors;
+  assertParsed(parsed.length, Array.isArray(colours) ? colours.length : 1, 'Ürün sayfası');
+  if (parsed.length === 0) return [];
   const wanted = normalizeSeoId(watch.seoId);
   const matched = parsed.filter((offer) => offer.seoId === wanted);
   // The watched address shows some other product: a redirect to a successor, or a changed id format.
@@ -72,7 +77,12 @@ function offersFromPage(page, watch, store) {
 function offersFromRefSearch(grid, watch, store) {
   const parsed = parseSearchGrid(grid, store);
   assertParsed(parsed.length, Object.keys(grid.components).length, 'Referans araması');
-  return parsed.filter((offer) => sameRef(offer.ref, watch.ref));
+  const matched = parsed.filter((offer) => sameRef(offer.ref, watch.ref));
+  // The search shows the watched product, yet its card could not be read (e.g. a new price field):
+  // other readable cards must not hide that.
+  const shown = Object.values(grid.components).some((component) => sameRef(component?.identifier?.displayReference, watch.ref));
+  if (shown && matched.length === 0) throw new Error('Referans araması ürünü gösteriyor ama kartı okunamadı (Zara yanıt biçimi değişmiş olabilir)');
+  return matched;
 }
 
 async function collectProductOffers(watch, client, store) {
