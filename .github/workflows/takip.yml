@@ -1,7 +1,9 @@
 name: Takip
 
 on:
-  # The 5-minute schedule is added once Telegram is connected (see README).
+  schedule:
+    # Every 5 minutes (GitHub's minimum), offset from :00 where the scheduler queue is busiest.
+    - cron: '2-59/5 * * * *'
   workflow_dispatch:
     inputs:
       dry_run:
