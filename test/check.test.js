@@ -596,3 +596,27 @@ test('a redirect to another product with no colours is still reported, not read 
 
   assert.match(result.errors[0], /başka bir ürünü gösteriyor/);
 });
+
+test('the target alert names the price of the sizes that can actually be bought', async () => {
+  const { zara, client } = createScriptedZara(TARGET_800);
+  const { sent, notifier } = createRecordingNotifier();
+  zara.page = jsonResponse(200, pageWithColours([{ id: '700', name: 'Kahverengi', kurus: 79000 }]));
+  zara.search = jsonResponse(200, searchCard({ kurus: 50000, availability: 'out_of_stock' }));
+
+  await cycle({ client, notifier }, { watches: { hedef: { listed: true, wantedSeenAt: START, offers: {} } }, health: { lastHeartbeatAt: START } }, 0, TARGET_800);
+
+  assert.deepEqual(typesOf(sent), ['TARGET_HIT']);
+  assert.match(sent[0].title, /HEDEF FİYAT! 790 TL/, 'not the 500 TL of the sold-out copy');
+});
+
+test('a state saved before the "last seen" field existed keeps a listing through a short partial outage', async () => {
+  const { zara, client } = createScriptedZara(TARGET_800);
+  const { sent, notifier } = createRecordingNotifier();
+  zara.page = jsonResponse(403, 'Access Denied');
+  zara.search = jsonResponse(200, searchCard({ colour: { id: '800', name: 'Siyah' } }));
+  const oldState = { watches: { hedef: { listed: true, checkedAt: START, offers: {} } }, health: { lastHeartbeatAt: START } };
+
+  await cycle({ client, notifier }, oldState, 5, TARGET_800);
+
+  assert.ok(!typesOf(sent).includes('DELISTED'));
+});

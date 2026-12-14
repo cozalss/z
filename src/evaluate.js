@@ -47,15 +47,26 @@ function describeOffer(offer) {
 
 const OTHER_COLOUR_NOTE = 'Bu, izlediğin ürünün başka bir rengi. Kahverengiyse (Zara rengin adını değiştirmiş olabilir) hemen bak.';
 
+/** The price the alert is about: the lowest price of the sizes that can be bought at the target. */
+function priceOfHit(offer, hitSizes) {
+  const prices = offer.sizes.filter((size) => hitSizes.includes(size.name) && isBuyable(size.availability)).map((size) => size.price);
+  return prices.length > 0 ? Math.min(...prices) : offer.price;
+}
+
 function targetHitEvent(watch, offer, hitSizes, { isReminder, isWanted }) {
-  const lines = [describeOffer(offer), `Alınabilir beden: ${hitSizes.join(', ')}`, `Hedef: ${formatTl(watch.targetPrice)} ve altı. Hemen satın al, sepet stok ayırmaz.`];
+  const price = priceOfHit(offer, hitSizes);
+  const lines = [
+    describeOffer({ ...offer, price }),
+    `Alınabilir beden: ${hitSizes.join(', ')}`,
+    `Hedef: ${formatTl(watch.targetPrice)} ve altı. Hemen satın al, sepet stok ayırmaz.`,
+  ];
   return {
     type: 'TARGET_HIT',
     watchId: watch.id,
     offerKey: offer.key,
     priority: isWanted ? PRIORITY.MAX : PRIORITY.HIGH,
     tags: ['rotating_light', 'shopping_bags'],
-    title: `${isReminder ? 'HATIRLATMA: ' : ''}${isWanted ? '' : 'BAŞKA RENK, '}HEDEF FİYAT! ${formatTl(offer.price)} - ${offer.name}`,
+    title: `${isReminder ? 'HATIRLATMA: ' : ''}${isWanted ? '' : 'BAŞKA RENK, '}HEDEF FİYAT! ${formatTl(price)} - ${offer.name}`,
     message: (isWanted ? lines : [...lines, OTHER_COLOUR_NOTE]).join('\n'),
     url: offer.url,
     opensPage: isWanted && !isReminder, // open the product page on the PC once, not on every reminder
@@ -177,8 +188,10 @@ export function evaluateWatch({ watch, offers, previous: savedState, now, remind
   // taken back on that evidence, or the next full cycle would ring a false relisting alarm. But only
   // for a while: a source that stays broken must not keep a vanished product "listed" for good, which
   // would swallow the alarm of its real return.
-  const wantedSeenAt = wanted.length > 0 ? now : previous.wantedSeenAt;
-  const recentlySeen = now - (previous.wantedSeenAt ?? 0) < FORGET_HIT_AFTER_MS;
+  // A state saved before wantedSeenAt existed knows only when it was last checked.
+  const lastSeen = previous.wantedSeenAt ?? (previous.listed === true ? previous.checkedAt : undefined);
+  const wantedSeenAt = wanted.length > 0 ? now : lastSeen;
+  const recentlySeen = now - (lastSeen ?? 0) < FORGET_HIT_AFTER_MS;
   const listed = wanted.length > 0 || (!complete && previous.listed === true && recentlySeen);
   const events = [];
 

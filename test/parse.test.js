@@ -139,3 +139,9 @@ test('product links keep keywords Zara already encoded and encode only what is u
   assert.equal(buildProductUrl(STORE, 'dik-yaka-kusakl%C4%B1-k%C4%B1sa-kaban', '06318333'), 'https://www.zara.com/tr/tr/dik-yaka-kusakl%C4%B1-k%C4%B1sa-kaban-p06318333.html');
   assert.equal(buildProductUrl(STORE, 'kısa kaban', '06318023', 7), 'https://www.zara.com/tr/tr/k%C4%B1sa%20kaban-p06318023.html?v1=7');
 });
+
+test('a product link survives characters outside the basic range', async () => {
+  const { buildProductUrl } = await import('../src/parse.js');
+
+  assert.equal(buildProductUrl(STORE, 'kaban-😀', '06318023'), 'https://www.zara.com/tr/tr/kaban-%F0%9F%98%80-p06318023.html');
+});

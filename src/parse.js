@@ -42,7 +42,7 @@ export function seasonOf(reference) {
 }
 
 /** Zara sends some keywords already percent-encoded ("kusakl%C4%B1"): only what is still unsafe is encoded. */
-const encodeKeyword = (keyword) => String(keyword).replace(/[^A-Za-z0-9\-._~%]/g, (character) => encodeURIComponent(character));
+const encodeKeyword = (keyword) => String(keyword).replace(/[^A-Za-z0-9\-._~%]/gu, (character) => encodeURIComponent(character));
 
 export function buildProductUrl(store, keyword, seoId, colorProductId) {
   const base = `https://www.zara.com/${store.country}/${store.lang}/${encodeKeyword(keyword)}-p${seoId}.html`;
