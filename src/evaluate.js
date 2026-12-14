@@ -173,9 +173,13 @@ export function evaluateWatch({ watch, offers, previous: savedState, now, remind
   // Zara may rename the wanted colour, and a sale on it must not slip through the colour filter.
   const followed = isProduct ? offers : wanted;
   // "Listed" means listed in a wanted colour: another colour alone never raises the relisting alarm.
-  // In an incomplete cycle (one source failed) a missing wanted colour proves nothing: a listing is
-  // never taken back on that evidence, or the next full cycle would ring a false relisting alarm.
-  const listed = wanted.length > 0 || (!complete && previous.listed === true);
+  // In an incomplete cycle (one source failed) a missing wanted colour proves little: a listing is not
+  // taken back on that evidence, or the next full cycle would ring a false relisting alarm. But only
+  // for a while: a source that stays broken must not keep a vanished product "listed" for good, which
+  // would swallow the alarm of its real return.
+  const wantedSeenAt = wanted.length > 0 ? now : previous.wantedSeenAt;
+  const recentlySeen = now - (previous.wantedSeenAt ?? 0) < FORGET_HIT_AFTER_MS;
+  const listed = wanted.length > 0 || (!complete && previous.listed === true && recentlySeen);
   const events = [];
 
   // With no earlier state there is nothing to compare against. A listed product is still reported,
@@ -205,7 +209,10 @@ export function evaluateWatch({ watch, offers, previous: savedState, now, remind
     nextOffers[offer.key] = record;
   }
 
-  return { events, next: { listed, offers: { ...rememberUnseen(previous.offers, nextOffers, now, complete), ...nextOffers }, checkedAt: now } };
+  return {
+    events,
+    next: { listed, wantedSeenAt, offers: { ...rememberUnseen(previous.offers, nextOffers, now, complete), ...nextOffers }, checkedAt: now },
+  };
 }
 
 /**

@@ -10,22 +10,20 @@ const MAX_SEARCH_PAGES = 3; // 20 results per page; relevant matches rank at the
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * The cheapest of the candidates that can be bought, else the cheapest of all. The chosen copy is
- * taken whole, so its price and its availability always come from the same source: "in stock at
- * 900 TL" and "sold out at 700 TL" must never merge into "in stock at 700 TL".
+ * Per size, the cheapest copy that can be bought, else the cheapest of the two. The chosen copy is
+ * taken whole, so price and availability always come from the same source: "in stock at 900 TL" and
+ * "sold out at 700 TL" must never merge into "in stock at 700 TL".
  */
-function preferBuyable(candidates, canBuy) {
-  const buyable = candidates.filter(canBuy);
-  return (buyable.length > 0 ? buyable : candidates).reduce((best, candidate) => (candidate.price < best.price ? candidate : best));
+function preferBuyableSize(sizes) {
+  const buyable = sizes.filter((size) => isBuyable(size.availability));
+  return (buyable.length > 0 ? buyable : sizes).reduce((best, size) => (size.price < best.price ? size : best));
 }
-
-const offerCanBeBought = (offer) => offer.sizes.length === 0 || offer.sizes.some((size) => isBuyable(size.availability));
 
 function combineSizes(first, second) {
   const sizes = new Map(first.map((size) => [size.name, size]));
   for (const size of second) {
     const known = sizes.get(size.name);
-    sizes.set(size.name, known === undefined ? size : preferBuyable([known, size], (candidate) => isBuyable(candidate.availability)));
+    sizes.set(size.name, known === undefined ? size : preferBuyableSize([known, size]));
   }
   return [...sizes.values()];
 }
@@ -34,11 +32,17 @@ function combineSizes(first, second) {
  * Two copies of one offer (the fresh search card and the product page, which Zara's CDN may hold for
  * minutes) can disagree while a sale starts or stock moves. What either copy says could mean "buy now"
  * is kept, each size as one copy states it: a false alarm is cheaper than a missed one, but a hit
- * nobody stated is not.
+ * nobody stated is not. The offer's headline price is the lower one: it is stable while the copies
+ * disagree, so it cannot flap and repeat a price-drop note (hits are decided per size above).
  */
 function combineCopies(first, second) {
-  const chosen = preferBuyable([first, second], offerCanBeBought);
-  return { ...first, price: chosen.price, oldPrice: chosen.oldPrice, sizes: combineSizes(first.sizes, second.sizes) };
+  const cheaper = second.price < first.price ? second : first;
+  return {
+    ...first,
+    price: cheaper.price,
+    oldPrice: cheaper.oldPrice ?? first.oldPrice ?? second.oldPrice,
+    sizes: combineSizes(first.sizes, second.sizes),
+  };
 }
 
 function mergeByKey(offerLists) {
@@ -59,29 +63,27 @@ function assertParsed(parsedCount, rawCount, source) {
 
 function offersFromPage(page, watch, store) {
   if (!page.listed) return [];
-  const parsed = parseProductPage(page.json, store);
-  // An explicitly empty colour list is a product with nothing on offer; a missing one is a format change.
-  const colours = page.json.product?.detail?.colors;
-  assertParsed(parsed.length, Array.isArray(colours) ? colours.length : 1, 'Ürün sayfası');
-  if (parsed.length === 0) return [];
-  const wanted = normalizeSeoId(watch.seoId);
-  const matched = parsed.filter((offer) => offer.seoId === wanted);
+  const product = page.json.product;
   // The watched address shows some other product: a redirect to a successor, or a changed id format.
   // Reading that as "not listed" would hide the change, so it is reported instead.
-  if (matched.length === 0) {
-    throw new Error(`Ürün sayfası başka bir ürünü gösteriyor (${parsed[0].ref ?? '?'} ${parsed[0].name}); adres ya da Zara biçimi değişmiş olabilir`);
+  if (normalizeSeoId(product?.seo?.seoProductId) !== normalizeSeoId(watch.seoId)) {
+    throw new Error(`Ürün sayfası başka bir ürünü gösteriyor (${product?.detail?.displayReference ?? '?'} ${product?.name ?? ''}); adres ya da Zara biçimi değişmiş olabilir`);
   }
-  return matched;
+  const parsed = parseProductPage(page.json, store);
+  // An explicitly empty colour list is a product with nothing on offer; a missing one is a format change.
+  const colours = product?.detail?.colors;
+  assertParsed(parsed.length, Array.isArray(colours) ? colours.length : 1, 'Ürün sayfası');
+  return parsed;
 }
 
 function offersFromRefSearch(grid, watch, store) {
   const parsed = parseSearchGrid(grid, store);
   assertParsed(parsed.length, Object.keys(grid.components).length, 'Referans araması');
   const matched = parsed.filter((offer) => sameRef(offer.ref, watch.ref));
-  // The search shows the watched product, yet its card could not be read (e.g. a new price field):
-  // other readable cards must not hide that.
-  const shown = Object.values(grid.components).some((component) => sameRef(component?.identifier?.displayReference, watch.ref));
-  if (shown && matched.length === 0) throw new Error('Referans araması ürünü gösteriyor ama kartı okunamadı (Zara yanıt biçimi değişmiş olabilir)');
+  // The search shows a card of the watched product (one per colour) that could not be read, e.g. a
+  // new price field: readable cards, even of the same product in another colour, must not hide that.
+  const shown = Object.values(grid.components).filter((component) => sameRef(component?.identifier?.displayReference, watch.ref)).length;
+  if (shown > matched.length) throw new Error('Referans araması ürünü gösteriyor ama kartı okunamadı (Zara yanıt biçimi değişmiş olabilir)');
   return matched;
 }
 

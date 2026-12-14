@@ -284,13 +284,16 @@ test('when the search card and the product page disagree on stock, a size either
   assert.match(sent[0].message, /Alınabilir beden: M, L, XL/);
 });
 
-/** The reference search answering with the fixture product, at a price (kuruş) and in a colour of choice. */
-function searchCard({ kurus = 629000, colour = { id: '700', name: 'Kahverengi' } } = {}) {
+/** The reference search answering with the fixture product, at a price (kuruş), in a colour and stock of choice. */
+function searchCard({ kurus = 629000, colour = { id: '700', name: 'Kahverengi' }, availability } = {}) {
   const search = structuredClone(fixture('search-ref.json'));
   for (const component of Object.values(search.components)) {
     component.pricing.price.current.value = kurus;
     component.color = colour;
-    for (const size of component.sizes ?? []) if (size.pricing?.price?.current) size.pricing.price.current.value = kurus;
+    for (const size of component.sizes ?? []) {
+      if (size.pricing?.price?.current) size.pricing.price.current.value = kurus;
+      if (availability) size.availability = availability;
+    }
   }
   return search;
 }
@@ -324,7 +327,7 @@ test('one source failing for a run never takes the listing back, so no false del
   const { zara, client } = createScriptedZara(TARGET_800);
   const { sent, notifier } = createRecordingNotifier();
   const context = { client, notifier };
-  const listed = { watches: { hedef: { listed: true, offers: {} } }, health: { lastHeartbeatAt: START } };
+  const listed = { watches: { hedef: { listed: true, wantedSeenAt: START, offers: {} } }, health: { lastHeartbeatAt: START } };
 
   // The page fails and the search card shows only another colour (Zara may leave a sold-out colour out).
   zara.page = jsonResponse(403, 'Access Denied');
@@ -530,4 +533,66 @@ test('a search card of the watched product that cannot be read is reported, even
   const result = await cycle({ client, notifier }, { watches: { hedef: { listed: false, offers: {} } }, health: { lastHeartbeatAt: START } }, 0);
 
   assert.match(result.errors[0], /kartı okunamadı/);
+});
+
+test('a source that stays broken cannot keep a vanished product "listed" for good: its return still rings', async () => {
+  const { zara, client } = createScriptedZara(TARGET_800);
+  const { sent, notifier } = createRecordingNotifier();
+  const context = { client, notifier };
+  let state = { watches: { hedef: { listed: true, wantedSeenAt: START, offers: {} } }, health: { lastHeartbeatAt: START } };
+
+  zara.page = jsonResponse(403, 'Access Denied');
+  zara.search = jsonResponse(200, searchCard({ colour: { id: '800', name: 'Siyah' } }));
+  for (let minute = 0; minute <= 90; minute += 10) state = (await cycle(context, state, minute, TARGET_800)).nextState;
+  assert.equal(state.watches.hedef.listed, false, 'after an hour without the wanted colour the listing is taken back');
+
+  zara.page = jsonResponse(200, pageWithColours([{ id: '800', name: 'Siyah', kurus: 629000 }, { id: '700', name: 'Kahverengi', kurus: 629000 }]));
+  zara.search = jsonResponse(200, searchCard());
+  await cycle(context, state, 100, TARGET_800);
+
+  assert.ok(typesOf(sent).includes('LISTED'), 'the real return of the coat rings the relisting alarm');
+});
+
+test('copies that keep disagreeing on price do not repeat the price-drop note', async () => {
+  const { zara, client } = createScriptedZara(TARGET_800);
+  const { sent, notifier } = createRecordingNotifier();
+  let state = { watches: { hedef: { listed: true, wantedSeenAt: START, offers: {} } }, health: { lastHeartbeatAt: START } };
+  // The fresh search card: sold out at 700 TL. The page, from different CDN edges, alternates between a
+  // stale copy in stock at 900 TL and a fresh one that agrees with the search.
+  zara.search = jsonResponse(200, searchCard({ kurus: 70000, availability: 'out_of_stock' }));
+
+  for (let minute = 0; minute < 6; minute += 1) {
+    zara.page = jsonResponse(200, minute % 2 === 0
+      ? pageWithColours([{ id: '700', name: 'Kahverengi', kurus: 90000 }])
+      : pageWithColours([{ id: '700', name: 'Kahverengi', kurus: 70000, availability: 'out_of_stock' }]));
+    state = (await cycle({ client, notifier }, state, minute, TARGET_800)).nextState;
+  }
+
+  assert.deepEqual(typesOf(sent), [], 'nothing can be bought at or below 800 TL, and the price did not really move');
+});
+
+test('an unreadable card of the wanted colour is reported even next to a readable card of another colour', async () => {
+  const { zara, client } = createScriptedZara(TARGET_800);
+  const { notifier } = createRecordingNotifier();
+  const brown = searchCard();
+  const black = searchCard({ colour: { id: '800', name: 'Siyah' } });
+  for (const component of Object.values(brown.components)) component.pricing = { price: { amount: 'yeni biçim' } };
+  zara.search = jsonResponse(200, { components: { a: Object.values(black.components)[0], b: Object.values(brown.components)[0] } });
+
+  const result = await cycle({ client, notifier }, { watches: { hedef: { listed: false, offers: {} } }, health: { lastHeartbeatAt: START } }, 0, TARGET_800);
+
+  assert.match(result.errors.join(' '), /kartı okunamadı/);
+});
+
+test('a redirect to another product with no colours is still reported, not read as "not listed"', async () => {
+  const { zara, client } = createScriptedZara();
+  const { notifier } = createRecordingNotifier();
+  const other = structuredClone(fixture('page-listed.json'));
+  other.product.seo.seoProductId = '09999999';
+  other.product.detail.colors = [];
+  zara.page = jsonResponse(200, other);
+
+  const result = await cycle({ client, notifier }, { watches: { hedef: { listed: false, offers: {} } }, health: { lastHeartbeatAt: START } }, 0);
+
+  assert.match(result.errors[0], /başka bir ürünü gösteriyor/);
 });
