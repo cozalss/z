@@ -1,0 +1,291 @@
+// Config validation, state persistence, the daemon lock and notification delivery.
+
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+
+import { validateConfig } from '../src/config.js';
+import { LOCK_STALE_MS, acquireLock, refreshLock } from '../src/lock.js';
+import { createNotifier } from '../src/notify.js';
+import { loadState, saveState } from '../src/state.js';
+import { silentLogger } from './helpers.js';
+
+const VALID = Object.freeze({
+  store: { id: 11766, country: 'tr', lang: 'tr', language: 'tr-TR' },
+  watches: [{ id: 'a', type: 'search', label: 'Arama', queries: ['kaban'], targetPrice: 590 }],
+});
+
+const EVENT = Object.freeze({ type: 'TARGET_HIT', priority: 5, tags: ['x'], title: 'Başlık İ', message: 'Mesaj', url: 'https://www.zara.com/tr/', opensPage: true });
+
+const notifySettings = (overrides = {}) => ({
+  ntfy: { enabled: true, server: 'https://ntfy.sh', topic: 'gizli' },
+  telegram: { enabled: false },
+  pushover: { enabled: false },
+  windowsToast: false,
+  toastMinPriority: 4,
+  openBrowserOnHit: false,
+  ...overrides,
+});
+
+async function withTempDir(run) {
+  const dir = await mkdtemp(join(tmpdir(), 'zara-takip-'));
+  try {
+    await run(dir);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+test('applies defaults to a minimal valid config', () => {
+  const config = validateConfig(VALID);
+
+  assert.equal(config.pollSeconds, 60);
+  assert.equal(config.watches[0].section, 'WOMAN');
+  assert.deepEqual(config.watches[0].sizes, []);
+  assert.equal(config.notify.ntfy.enabled, false);
+  assert.equal(config.notify.pushover.enabled, false);
+  assert.equal(config.notify.openBrowserOnHit, true);
+  assert.equal(config.healthcheckUrl, null);
+});
+
+test('rejects invalid configs with a message naming the field', () => {
+  const broken = (patch) => () => validateConfig({ ...VALID, ...patch });
+
+  assert.throws(broken({ watches: [] }), /watches en az bir kayıt/);
+  assert.throws(broken({ watches: [{ ...VALID.watches[0], targetPrice: 0 }] }), /targetPrice pozitif/);
+  assert.throws(broken({ watches: [{ ...VALID.watches[0], queries: [] }] }), /queries en az bir arama/);
+  assert.throws(broken({ watches: [{ id: 'p', type: 'product', label: 'x', targetPrice: 1, seoId: '6318023', ref: 'r', slug: 's' }] }), /seoId 8 haneli/);
+  assert.throws(broken({ watches: [VALID.watches[0], VALID.watches[0]] }), /benzersiz/);
+  assert.throws(broken({ pollSeconds: 2 }), /pollSeconds en az 10/);
+  assert.throws(broken({ pollSeconds: 900 }), /pollSeconds en fazla 300/);
+  assert.throws(broken({ failureThreshold: '6' }), /failureThreshold en az 1 olan bir tam sayı/);
+  assert.throws(broken({ failureThreshold: 0 }), /failureThreshold/);
+  assert.throws(broken({ remindMinutes: 'x' }), /remindMinutes/);
+  assert.throws(broken({ maxReminders: -1 }), /maxReminders/);
+  assert.throws(broken({ heartbeatHours: 0 }), /heartbeatHours/);
+  assert.throws(broken({ notify: { ntfy: { enabled: true, server: 'http://ntfy.sh', topic: 't' } } }), /https olmalı/);
+  assert.throws(broken({ notify: { ntfy: { enabled: true, server: 'https://ntfy.sh' } } }), /notify\.ntfy\.topic/);
+  assert.throws(broken({ notify: { pushover: { enabled: true, token: 't' } } }), /notify\.pushover\.user/);
+  assert.throws(broken({ healthcheckUrl: 'http://hc-ping.com/x' }), /healthcheckUrl https/);
+  assert.throws(broken({ notify: { telegram: { enabled: true, token: 'yanlis', chatId: '1' } } }), /BotFather biçiminde/);
+  assert.throws(broken({ notify: { telegram: { enabled: true, token: '123456:' + 'a'.repeat(35) } } }), /chatId sayı/);
+});
+
+test('round-trips state and starts empty when no file exists', async () => {
+  await withTempDir(async (dir) => {
+    const path = join(dir, 'nested', 'state.json');
+
+    assert.deepEqual((await loadState(path)).state, { watches: {}, health: {} });
+    await saveState(path, { watches: { hedef: { listed: true } }, health: { consecutiveFailures: 0 } });
+
+    assert.deepEqual((await loadState(path)).state, { watches: { hedef: { listed: true } }, health: { consecutiveFailures: 0 } });
+  });
+});
+
+test('sets a corrupt state file aside instead of crashing', async () => {
+  await withTempDir(async (dir) => {
+    const path = join(dir, 'state.json');
+    await writeFile(path, '{"watches": {', 'utf8');
+
+    const { state, warning } = await loadState(path);
+
+    assert.deepEqual(state, { watches: {}, health: {} });
+    assert.match(warning, /bozuktu/);
+    assert.ok((await readdir(dir)).some((name) => name.startsWith('state.json.bozuk-')));
+  });
+});
+
+test('lets only one live daemon hold the lock and takes over a dead one', async () => {
+  await withTempDir(async (dir) => {
+    const path = join(dir, 'daemon.lock');
+    const at = (now, pid, alive) => acquireLock(path, { pid, now, isAlive: () => alive });
+
+    assert.deepEqual(await at(1000, 111, true), { acquired: true, ownerPid: 111 });
+    assert.deepEqual(await at(2000, 222, true), { acquired: false, ownerPid: 111 });
+    assert.deepEqual(await at(3000, 222, false), { acquired: true, ownerPid: 222 });
+    assert.equal(JSON.parse(await readFile(path, 'utf8')).pid, 222);
+  });
+});
+
+test('takes over a lock that stopped being refreshed even if its PID looks alive', async () => {
+  await withTempDir(async (dir) => {
+    const path = join(dir, 'daemon.lock');
+    await acquireLock(path, { pid: 111, now: 0, isAlive: () => true });
+
+    assert.equal((await acquireLock(path, { pid: 222, now: LOCK_STALE_MS - 1, isAlive: () => true })).acquired, false);
+    assert.equal(await refreshLock(path, { pid: 111, now: LOCK_STALE_MS - 1 }), true);
+    assert.equal((await acquireLock(path, { pid: 222, now: 2 * LOCK_STALE_MS, isAlive: () => true })).acquired, true);
+    assert.equal(await refreshLock(path, { pid: 111, now: 2 * LOCK_STALE_MS + 1 }), false, 'the old owner must notice and stop');
+  });
+});
+
+test('ignores an unreadable lock file', async () => {
+  await withTempDir(async (dir) => {
+    const path = join(dir, 'daemon.lock');
+    await writeFile(path, '16232', 'utf8');
+
+    assert.equal((await acquireLock(path, { pid: 222, now: 1, isAlive: () => true })).acquired, true);
+  });
+});
+
+test('posts the event to ntfy as JSON with the click link', async () => {
+  const requests = [];
+  const notifier = createNotifier({
+    notify: notifySettings(),
+    logger: silentLogger,
+    fetchImpl: async (url, options) => { requests.push({ url, body: JSON.parse(options.body) }); return { ok: true, status: 200 }; },
+  });
+
+  assert.equal((await notifier.send(EVENT)).delivered, true);
+  assert.equal(requests[0].url, 'https://ntfy.sh');
+  assert.deepEqual(
+    { topic: requests[0].body.topic, title: requests[0].body.title, priority: requests[0].body.priority, click: requests[0].body.click },
+    { topic: 'gizli', title: 'Başlık İ', priority: 5, click: EVENT.url },
+  );
+});
+
+test('a toast on the PC does not count as delivered when the phone push failed', async () => {
+  const toasts = [];
+  const notifier = createNotifier({
+    notify: notifySettings({ windowsToast: true }),
+    logger: silentLogger,
+    platform: 'win32',
+    fetchImpl: async () => { throw new Error('ağ yok'); },
+    showToast: async (event) => { toasts.push(event.title); },
+  });
+
+  const result = await notifier.send(EVENT);
+
+  assert.deepEqual(toasts, ['Başlık İ'], 'the toast is still shown');
+  assert.deepEqual(result, { delivered: false, failed: ['ntfy'] });
+  assert.equal(notifier.hasRemoteChannel, true);
+});
+
+test('with no phone channel configured, the PC toast is the delivery', async () => {
+  const notifier = createNotifier({
+    notify: notifySettings({ ntfy: { enabled: false }, windowsToast: true }),
+    logger: silentLogger,
+    platform: 'win32',
+    showToast: async () => {},
+  });
+
+  assert.equal(notifier.hasRemoteChannel, false);
+  assert.equal((await notifier.send(EVENT)).delivered, true);
+  assert.equal((await notifier.send(EVENT, { remoteOnly: true })).delivered, true, 'local channels are all there is');
+  assert.equal((await notifier.send({ ...EVENT, priority: 2 })).delivered, false, 'a heartbeat nobody received stays pending');
+});
+
+test('a phone-only retry skips the PC toast and the browser tab', async () => {
+  const local = [];
+  const notifier = createNotifier({
+    notify: notifySettings({ windowsToast: true, openBrowserOnHit: true }),
+    logger: silentLogger,
+    platform: 'win32',
+    fetchImpl: async () => ({ ok: true, status: 200 }),
+    showToast: async () => { local.push('toast'); },
+    openBrowser: async () => { local.push('browser'); },
+  });
+
+  assert.equal((await notifier.send(EVENT, { remoteOnly: true })).delivered, true);
+  assert.deepEqual(local, []);
+});
+
+test('reports failure when every channel fails, and skips the toast for low-priority events', async () => {
+  const toasts = [];
+  const notifier = createNotifier({
+    notify: notifySettings({ windowsToast: true }),
+    logger: silentLogger,
+    platform: 'win32',
+    fetchImpl: async () => ({ ok: false, status: 500 }),
+    showToast: async (event) => { toasts.push(event.title); },
+  });
+
+  assert.equal((await notifier.send({ ...EVENT, priority: 2 })).delivered, false);
+  assert.deepEqual(toasts, []);
+});
+
+test('sends a ring-until-acknowledged Pushover emergency for a max-priority alert', async () => {
+  const requests = [];
+  const notifier = createNotifier({
+    notify: notifySettings({ ntfy: { enabled: false }, pushover: { enabled: true, token: 'app-token', user: 'user-key' } }),
+    logger: silentLogger,
+    fetchImpl: async (url, options) => { requests.push({ url, fields: Object.fromEntries(options.body) }); return { ok: true, status: 200 }; },
+  });
+
+  assert.equal((await notifier.send(EVENT)).delivered, true);
+  assert.equal(requests[0].url, 'https://api.pushover.net/1/messages.json');
+  assert.deepEqual(
+    { priority: requests[0].fields.priority, retry: requests[0].fields.retry, expire: requests[0].fields.expire, url: requests[0].fields.url },
+    { priority: '2', retry: '30', expire: '3600', url: EVENT.url },
+  );
+
+  await notifier.send({ ...EVENT, priority: 2 });
+  assert.equal(requests[1].fields.priority, '-1');
+  assert.equal(requests[1].fields.retry, undefined);
+});
+
+test('opens the product page on the PC only for events that ask for it', async () => {
+  const opened = [];
+  const notifier = createNotifier({
+    notify: notifySettings({ ntfy: { enabled: false }, openBrowserOnHit: true }),
+    logger: silentLogger,
+    platform: 'win32',
+    openBrowser: async (url) => { opened.push(url); },
+  });
+
+  await notifier.send(EVENT);
+  await notifier.send({ ...EVENT, opensPage: false });
+  await notifier.send({ ...EVENT, url: null });
+
+  assert.deepEqual(opened, [EVENT.url]);
+});
+
+test('sends alerts to Telegram with an open-product button, and heartbeats silently', async () => {
+  const requests = [];
+  const notifier = createNotifier({
+    notify: notifySettings({ ntfy: { enabled: false }, telegram: { enabled: true, token: '123456:abc', chatId: '42' } }),
+    logger: silentLogger,
+    fetchImpl: async (url, options) => { requests.push({ url, body: JSON.parse(options.body) }); return { ok: true, status: 200 }; },
+  });
+
+  assert.equal((await notifier.send(EVENT)).delivered, true);
+  await notifier.send({ ...EVENT, priority: 2, url: null });
+
+  assert.equal(requests[0].url, 'https://api.telegram.org/bot123456:abc/sendMessage');
+  assert.equal(requests[0].body.chat_id, '42');
+  assert.equal(requests[0].body.text, 'Başlık İ\n\nMesaj');
+  assert.equal(requests[0].body.disable_notification, false);
+  assert.deepEqual(requests[0].body.reply_markup, { inline_keyboard: [[{ text: "Zara'da aç", url: EVENT.url }]] });
+  assert.equal(requests[1].body.disable_notification, true);
+  assert.equal(requests[1].body.reply_markup, undefined);
+});
+
+test('pairs with the newest private chat that wrote to the bot', async () => {
+  const { findPrivateChat } = await import('../src/telegram-setup.js');
+  const updates = [
+    { message: { chat: { id: 1, type: 'private' } } },
+    { message: { chat: { id: -100, type: 'group' } } },
+    { edited_message: { chat: { id: 9, type: 'private' } } },
+    { message: { chat: { id: 7, type: 'private' } } },
+  ];
+
+  assert.equal(findPrivateChat(updates).id, 7);
+  assert.equal(findPrivateChat([]), null);
+});
+
+test('takes secrets from config.local.json and lets environment variables win', async () => {
+  const { mergeSecrets } = await import('../src/config.js');
+  const local = { notify: { telegram: { enabled: true, token: '111111:' + 'a'.repeat(35), chatId: '1' } } };
+  const env = { ZARA_TELEGRAM_TOKEN: '222222:' + 'b'.repeat(35), ZARA_TELEGRAM_CHAT_ID: '2' };
+
+  const fromLocal = validateConfig(mergeSecrets(VALID, local, {}));
+  const fromEnv = validateConfig(mergeSecrets(VALID, local, env));
+  const none = validateConfig(mergeSecrets(VALID, null, { ZARA_TELEGRAM_TOKEN: env.ZARA_TELEGRAM_TOKEN }));
+
+  assert.equal(fromLocal.notify.telegram.chatId, '1');
+  assert.equal(fromEnv.notify.telegram.chatId, '2');
+  assert.equal(fromEnv.notify.telegram.token, env.ZARA_TELEGRAM_TOKEN);
+  assert.equal(none.notify.telegram.enabled, false, 'a token without a chat id must not half-enable Telegram');
+});

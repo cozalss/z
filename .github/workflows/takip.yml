@@ -1,0 +1,69 @@
+name: Takip
+
+on:
+  # The 5-minute schedule is added once Telegram is connected (see README).
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Sadece dene: Zara erisimini kontrol et, bildirim gonderme'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: write # only for the keep-alive step below
+
+concurrency:
+  group: takip
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      # The watcher's memory between runs (last seen prices, which alerts were already sent).
+      - name: Restore state
+        uses: actions/cache/restore@v6
+        with:
+          path: data/state.json
+          key: zara-state-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: zara-state-
+
+      - name: Check Zara
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          ZARA_TELEGRAM_TOKEN: ${{ secrets.ZARA_TELEGRAM_TOKEN }}
+          ZARA_TELEGRAM_CHAT_ID: ${{ secrets.ZARA_TELEGRAM_CHAT_ID }}
+        run: |
+          node --version
+          if [ "$DRY_RUN" = "true" ]; then
+            node src/run.js --dry-run
+            exit $?
+          fi
+          if [ -z "$ZARA_TELEGRAM_TOKEN" ] || [ -z "$ZARA_TELEGRAM_CHAT_ID" ]; then
+            echo "::error::ZARA_TELEGRAM_TOKEN / ZARA_TELEGRAM_CHAT_ID secrets are missing: alerts could not be delivered."
+            exit 1
+          fi
+          node src/run.js
+
+      - name: Save state
+        if: always() && hashFiles('data/state.json') != ''
+        uses: actions/cache/save@v6
+        with:
+          path: data/state.json
+          key: zara-state-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # GitHub switches off scheduled workflows in repositories with no activity for 60 days.
+      # Re-enabling the workflow through the API resets that timer.
+      - name: Keep the schedule alive
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method PUT "repos/${{ github.repository }}/actions/workflows/takip.yml/enable"

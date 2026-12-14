@@ -1,0 +1,85 @@
+// Thin HTTP client for the public Zara storefront JSON endpoints (no login, no browser).
+
+const ZARA_HOST = 'www.zara.com';
+const DEFAULT_TIMEOUT_MS = 20_000;
+const MAX_REDIRECT_HOPS = 3;
+const AJAX_REDIRECT_STATUS = 278; // Zara answers ajax requests with 278 + { location } instead of 30x
+const GONE_STATUSES = new Set([404, 410]);
+// Zara's CDN rejects requests without a browser-like User-Agent (403).
+const DEFAULT_USER_AGENT =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+export class ZaraHttpError extends Error {
+  constructor(message, status) {
+    super(message);
+    this.name = 'ZaraHttpError';
+    this.status = status;
+  }
+}
+
+function assertZaraUrl(url) {
+  const parsed = new URL(url);
+  if (parsed.protocol !== 'https:' || parsed.hostname !== ZARA_HOST) {
+    throw new ZaraHttpError(`Beklenmeyen yönlendirme adresi: ${parsed.origin}`, 0);
+  }
+  return parsed.toString();
+}
+
+async function readJson(response) {
+  const text = await response.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+export function createZaraClient({ store, fetchImpl = fetch, timeoutMs = DEFAULT_TIMEOUT_MS, userAgent = DEFAULT_USER_AGENT }) {
+  async function request(url) {
+    const response = await fetchImpl(assertZaraUrl(url), {
+      headers: {
+        'User-Agent': userAgent,
+        Accept: 'application/json',
+        'Accept-Language': `${store.language},${store.lang};q=0.9`,
+      },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    return { status: response.status, json: await readJson(response) };
+  }
+
+  /**
+   * Fetches the product page JSON by its numeric SEO id (e.g. "06318023").
+   * Returns { listed: false } when Zara reports the product as removed (404/410).
+   */
+  async function fetchProductPage({ slug, seoId }) {
+    let url = `https://${ZARA_HOST}/${store.country}/${store.lang}/${slug}-p${seoId}.html?ajax=true`;
+    for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop += 1) {
+      const { status, json } = await request(url);
+      if (GONE_STATUSES.has(status)) return { listed: false, json: null };
+      if (status === AJAX_REDIRECT_STATUS && json?.location) {
+        url = json.location;
+        continue;
+      }
+      if (status !== 200) throw new ZaraHttpError(`Ürün sayfası HTTP ${status} döndü`, status);
+      if (!json?.product) throw new ZaraHttpError('Ürün sayfası beklenen biçimde değil (product alanı yok)', status);
+      return { listed: true, json };
+    }
+    throw new ZaraHttpError('Ürün sayfası çok fazla yönlendirme yaptı', AJAX_REDIRECT_STATUS);
+  }
+
+  /** @param {{ query: string, section?: string, token?: string }} input token = next-page token from a previous response */
+  async function searchGrid({ query, section = 'WOMAN', token }) {
+    const params = new URLSearchParams({ query, clientId: 'web-za', language: store.language, section, filter: '' });
+    if (token) params.set('token', token);
+    const url = `https://${ZARA_HOST}/api/storefront/2/stores/${store.id}/grids/search?${params}`;
+    const { status, json } = await request(url);
+    if (status !== 200) throw new ZaraHttpError(`Arama HTTP ${status} döndü`, status);
+    if (!json || typeof json.components !== 'object') {
+      throw new ZaraHttpError('Arama yanıtı beklenen biçimde değil (components alanı yok)', status);
+    }
+    return json;
+  }
+
+  return { fetchProductPage, searchGrid };
+}

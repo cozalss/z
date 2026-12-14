@@ -1,0 +1,69 @@
+{
+ "viewName": "catalog/product-detail/product-detail",
+ "product": {
+  "id": 549061646,
+  "name": "SUNİ KÜRK DETAYLI KISA KABAN",
+  "state": "visible",
+  "seo": {
+   "keyword": "suni-kurk-kombine-kisa-kaban",
+   "seoProductId": "01255732"
+  },
+  "detail": {
+   "reference": "01255732-I2026",
+   "displayReference": "1255/732",
+   "colors": [
+    {
+     "id": "700",
+     "productId": 553363828,
+     "name": "Kahverengi",
+     "reference": "C01255732700000-I2026",
+     "price": 629000,
+     "sizes": [
+      {
+       "availability": "out_of_stock",
+       "id": 1,
+       "name": "XS",
+       "price": 629000,
+       "sku": 553353915
+      },
+      {
+       "availability": "out_of_stock",
+       "id": 2,
+       "name": "S",
+       "price": 629000,
+       "sku": 553353916
+      },
+      {
+       "availability": "low_on_stock",
+       "id": 3,
+       "name": "M",
+       "price": 629000,
+       "sku": 553353917
+      },
+      {
+       "availability": "in_stock",
+       "id": 4,
+       "name": "L",
+       "price": 629000,
+       "sku": 553353918
+      },
+      {
+       "availability": "in_stock",
+       "id": 5,
+       "name": "XL",
+       "price": 629000,
+       "sku": 553353919
+      },
+      {
+       "availability": "out_of_stock",
+       "id": 6,
+       "name": "XXL",
+       "price": 629000,
+       "sku": 553353921
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

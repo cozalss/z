@@ -1,0 +1,104 @@
+{
+ "viewName": "catalog/product-detail/product-detail",
+ "product": {
+  "id": 551386083,
+  "name": "KEMERLİ KUMAŞ KABAN",
+  "state": "visible",
+  "seo": {
+   "keyword": "kemerli-kumas-kaban",
+   "seoProductId": "04344657"
+  },
+  "detail": {
+   "reference": "04344657-I2026",
+   "displayReference": "4344/657",
+   "colors": [
+    {
+     "id": "081",
+     "productId": 551389611,
+     "name": "Kum / Marn",
+     "reference": "C04344657081000-I2026",
+     "price": 169000,
+     "oldPrice": 289000,
+     "discountLabel": "-41%",
+     "sizes": [
+      {
+       "availability": "out_of_stock",
+       "id": 2,
+       "name": "S",
+       "price": 169000,
+       "oldPrice": 289000,
+       "sku": 551386089
+      },
+      {
+       "availability": "out_of_stock",
+       "id": 3,
+       "name": "M",
+       "price": 169000,
+       "oldPrice": 289000,
+       "sku": 551386090
+      },
+      {
+       "availability": "out_of_stock",
+       "id": 4,
+       "name": "L",
+       "price": 169000,
+       "oldPrice": 289000,
+       "sku": 551386091
+      },
+      {
+       "availability": "low_on_stock",
+       "id": 5,
+       "name": "XL",
+       "price": 169000,
+       "oldPrice": 289000,
+       "sku": 551386084
+      }
+     ]
+    },
+    {
+     "id": "809",
+     "productId": 551389610,
+     "name": "Orta-gri",
+     "reference": "C04344657809000-I2026",
+     "price": 169000,
+     "oldPrice": 289000,
+     "discountLabel": "-41%",
+     "sizes": [
+      {
+       "availability": "out_of_stock",
+       "id": 2,
+       "name": "S",
+       "price": 169000,
+       "oldPrice": 289000,
+       "sku": 551386085
+      },
+      {
+       "availability": "out_of_stock",
+       "id": 3,
+       "name": "M",
+       "price": 169000,
+       "oldPrice": 289000,
+       "sku": 551386086
+      },
+      {
+       "availability": "low_on_stock",
+       "id": 4,
+       "name": "L",
+       "price": 169000,
+       "oldPrice": 289000,
+       "sku": 551386087
+      },
+      {
+       "availability": "in_stock",
+       "id": 5,
+       "name": "XL",
+       "price": 169000,
+       "oldPrice": 289000,
+       "sku": 551386088
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

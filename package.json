@@ -1,0 +1,16 @@
+{
+  "name": "z-takip",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Fiyat/stok izleyici: hedef fiyata düşen ürünü anında bildirir.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "check": "node src/run.js",
+    "check:dry": "node src/run.js --dry-run",
+    "notify:test": "node src/run.js --test-notify",
+    "test": "node --test \"test/*.test.js\""
+  }
+}

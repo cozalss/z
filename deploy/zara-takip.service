@@ -1,0 +1,28 @@
+# systemd unit for running the Zara watcher on a Linux server.
+# Install:  sudo cp deploy/zara-takip.service /etc/systemd/system/ && sudo systemctl daemon-reload
+#           sudo systemctl enable --now zara-takip
+# Expects the project in /opt/zara-takip, owned by the unprivileged user "zara", and Node.js 20+ at /usr/bin/node.
+
+[Unit]
+Description=Zara fiyat/stok izleyici (zara-takip)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=zara
+WorkingDirectory=/opt/zara-takip
+ExecStart=/usr/bin/node src/run.js --daemon
+Restart=always
+RestartSec=15
+Environment=TZ=Europe/Istanbul
+
+# The watcher only needs outbound HTTPS and its own folder.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/opt/zara-takip/data /opt/zara-takip/logs /opt/zara-takip/config.json
+
+[Install]
+WantedBy=multi-user.target

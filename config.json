@@ -1,0 +1,69 @@
+{
+  "store": {
+    "id": 11766,
+    "country": "tr",
+    "lang": "tr",
+    "language": "tr-TR"
+  },
+  "pollSeconds": 60,
+  "hotPollSeconds": 20,
+  "remindMinutes": 30,
+  "maxReminders": 8,
+  "failureThreshold": 6,
+  "heartbeatHours": 24,
+  "watches": [
+    {
+      "id": "hedef",
+      "type": "product",
+      "label": "Suni Kürklü Kısa Kaban 6318/023",
+      "seoId": "06318023",
+      "ref": "6318/023",
+      "slug": "kisa-suni-kurk-kaban",
+      "section": "WOMAN",
+      "colorIncludesAny": [
+        "kahve"
+      ],
+      "sizes": [],
+      "targetPrice": 590
+    },
+    {
+      "id": "benzer",
+      "type": "search",
+      "label": "Benzer kısa suni kürk kabanlar",
+      "queries": [
+        "kısa suni kürk kaban",
+        "suni kürklü kısa kaban kahverengi"
+      ],
+      "section": "WOMAN",
+      "nameIncludesAll": [
+        "kürk",
+        "kısa"
+      ],
+      "nameExcludes": [
+        "yakalı"
+      ],
+      "colorIncludesAny": [
+        "kahve",
+        "çikolata",
+        "taba",
+        "tütün"
+      ],
+      "sizes": [],
+      "targetPrice": 590
+    }
+  ],
+  "notify": {
+    "telegram": {
+      "enabled": false
+    },
+    "ntfy": {
+      "enabled": false
+    },
+    "pushover": {
+      "enabled": false
+    },
+    "windowsToast": true,
+    "toastMinPriority": 4,
+    "openBrowserOnHit": true
+  }
+}

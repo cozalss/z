@@ -1,0 +1,183 @@
+{
+ "context": {
+  "gridPaginationInfo": {
+   "total": 1
+  }
+ },
+ "metadata": {
+  "provider": "catalog"
+ },
+ "components": {
+  "553363828": {
+   "identifier": {
+    "id": "553363828",
+    "displayReference": "1255/732",
+    "productParentId": "549061646",
+    "productParentReference": "01255732-I2026",
+    "reference": "C01255732700000-I2026"
+   },
+   "name": "SUNİ KÜRK DETAYLI KISA KABAN",
+   "type": "Wear",
+   "seo": {
+    "seoProductId": "01255732",
+    "discernProductId": 553363828,
+    "keyword": "suni-kurk-kombine-kisa-kaban"
+   },
+   "color": {
+    "id": "700",
+    "name": "Kahverengi"
+   },
+   "pricing": {
+    "price": {
+     "current": {
+      "value": 629000,
+      "currency": {
+       "code": "TRY",
+       "exponent": -2
+      }
+     }
+    }
+   },
+   "sizes": [
+    {
+     "identifier": {
+      "id": 1,
+      "reference": "0125573270001-I2026",
+      "sku": 553353915,
+      "equivalentSizeId": 101
+     },
+     "nomenclature": {
+      "name": "XS"
+     },
+     "availability": "out_of_stock",
+     "pricing": {
+      "price": {
+       "current": {
+        "value": 629000,
+        "currency": {
+         "code": "TRY",
+         "exponent": -2
+        }
+       }
+      }
+     }
+    },
+    {
+     "identifier": {
+      "id": 2,
+      "reference": "0125573270002-I2026",
+      "sku": 553353916,
+      "equivalentSizeId": 102
+     },
+     "nomenclature": {
+      "name": "S"
+     },
+     "availability": "out_of_stock",
+     "pricing": {
+      "price": {
+       "current": {
+        "value": 629000,
+        "currency": {
+         "code": "TRY",
+         "exponent": -2
+        }
+       }
+      }
+     }
+    },
+    {
+     "identifier": {
+      "id": 3,
+      "reference": "0125573270003-I2026",
+      "sku": 553353917,
+      "equivalentSizeId": 103
+     },
+     "nomenclature": {
+      "name": "M"
+     },
+     "availability": "low_on_stock",
+     "pricing": {
+      "price": {
+       "current": {
+        "value": 629000,
+        "currency": {
+         "code": "TRY",
+         "exponent": -2
+        }
+       }
+      }
+     }
+    },
+    {
+     "identifier": {
+      "id": 4,
+      "reference": "0125573270004-I2026",
+      "sku": 553353918,
+      "equivalentSizeId": 104
+     },
+     "nomenclature": {
+      "name": "L"
+     },
+     "availability": "in_stock",
+     "pricing": {
+      "price": {
+       "current": {
+        "value": 629000,
+        "currency": {
+         "code": "TRY",
+         "exponent": -2
+        }
+       }
+      }
+     }
+    },
+    {
+     "identifier": {
+      "id": 5,
+      "reference": "0125573270005-I2026",
+      "sku": 553353919,
+      "equivalentSizeId": 105
+     },
+     "nomenclature": {
+      "name": "XL"
+     },
+     "availability": "in_stock",
+     "pricing": {
+      "price": {
+       "current": {
+        "value": 629000,
+        "currency": {
+         "code": "TRY",
+         "exponent": -2
+        }
+       }
+      }
+     }
+    },
+    {
+     "identifier": {
+      "id": 6,
+      "reference": "0125573270006-I2026",
+      "sku": 553353921,
+      "equivalentSizeId": 106
+     },
+     "nomenclature": {
+      "name": "XXL"
+     },
+     "availability": "out_of_stock",
+     "pricing": {
+      "price": {
+       "current": {
+        "value": 629000,
+        "currency": {
+         "code": "TRY",
+         "exponent": -2
+        }
+       }
+      }
+     }
+    }
+   ]
+  }
+ }
+}

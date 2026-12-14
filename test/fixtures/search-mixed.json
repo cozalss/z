@@ -1,0 +1,869 @@
+{
+ "context": {
+  "gridPaginationInfo": {
+   "hasNextPage": true,
+   "token": "eyJzZWFyY2hNb2RlIjoiZGVmYXVsdCIsImN1cnNvciI6ImV5SmpkWEp6YjNJaU9qSXhMQ0p3Y205MmFXUmxjaUk2SWtGMGRISmhjWFFpZlE9PSIsInByb3ZpZGVyT2Zmc2V0IjoyMH0=",
+   "total": 151
+  }
+ },
+ "metadata": {
+  "provider": "Attraqt",
+  "searchpass": "EXACT"
+ },
+ "components": {
+  "551389611": {
+   "identifier": {
+    "id": "551389611",
+    "displayReference": "4344/657",
+    "productParentId": "551386083",
+    "productParentReference": "04344657-I2026",
+    "reference": "C04344657081000-I2026"
+   },
+   "name": "KEMERLİ KUMAŞ KABAN",
+   "type": "Wear",
+   "seo": {
+    "seoProductId": "04344657",
+    "discernProductId": 551389611,
+    "keyword": "kemerli-kumas-kaban"
+   },
+   "color": {
+    "id": "081",
+    "name": "Kum / Marn"
+   },
+   "pricing": {
+    "price": {
+     "current": {
+      "value": 169000,
+      "currency": {
+       "code": "TRY",
+       "exponent": -2
+      }
+     },
+     "discount": {
+      "label": "-41%",
+      "showDisclaimer": false
+     },
+     "previous": {
+      "value": 289000,
+      "currency": {
+       "code": "TRY",
+       "exponent": -2
+      }
+     },
+     "promotion": {
+      "name": "ECOMLOAD_SEASON_PROMO_PVPS_PRE/POST_BF_88627_ZARA_TR",
+      "endDate": "2027-07-11T23:00:00Z",
+      "startDate": "2026-11-25T21:00:00Z"
+     }
+    }
+   },
+   "sizes": [
+    {
+     "identifier": {
+      "id": 2,
+      "reference": "0434465708102-I2026",
+      "sku": 551386089,
+      "equivalentSizeId": 102
+     },
+     "nomenclature": {
+      "name": "S"
+     },
+     "availability": "out_of_stock",
+     "pricing": {
+      "price": {
+       "current": {
+        "value": 169000,
+        "currency": {
+         "code": "TRY",
+         "exponent": -2
+        }
+       },
+       "discount": {
+        "label": "-41%",
+        "showDisclaimer": false
+       },
+       "previous": {
+        "value": 289000,
+        "currency": {
+         "code": "TRY",
+         "exponent": -2
+        }
+       },
+       "promotion": {
+        "name": "ECOMLOAD_SEASON_PROMO_PVPS_PRE/POST_BF_88627_ZARA_TR",
+        "endDate": "2027-07-11T23:00:00Z",
+        "startDate": "2026-11-25T21:00:00Z"
+       }
+      }
+     }
+    },
+    {
+     "identifier": {
+      "id": 3,
+      "reference": "0434465708103-I2026",
+      "sku": 551386090,
+      "equivalentSizeId": 103
+     },
+     "nomenclature": {
+      "name": "M"
+     },
+     "availability": "out_of_stock",
+     "pricing": {
+      "price": {
+       "current": {
+        "value": 169000,
+        "currency": {
+         "code": "TRY",
+         "exponent": -2
+        }
+       },
+       "discount": {
+        "label": "-41%",
+        "showDisclaimer": false
+       },
+       "previous": {
+        "value": 289000,
+        "currency": {
+         "code": "TRY",
+         "exponent": -2
+        }
+       },
+       "promotion": {
+        "name": "ECOMLOAD_SEASON_PROMO_PVPS_PRE/POST_BF_88627_ZARA_TR",
+        "endDate": "2027-07-11T23:00:00Z",
+        "startDate": "2026-11-25T21:00:00Z"
+       }
+      }
+     }
+    },
+    {
+     "identifier": {
+      "id": 4,
+      "reference": "0434465708104-I2026",
+      "sku": 551386091,
+      "equivalentSizeId": 104
+     },
+     "nomenclature": {
+      "name": "L"
+     },
+     "availability": "out_of_stock",
+     "pricing": {
+      "price": {
+       "current": {
+        "value": 169000,
+        "currency": {
+         "code": "TRY",
+         "exponent": -2
+        }
+       },
+       "discount": {
+        "label": "-41%",
+        "showDisclaimer": false
+       },
+       "previous": {
+        "value": 289000,
+        "currency": {
+         "code": "TRY",
+         "exponent": -2
+        }
+       },
+       "promotion": {
+        "name": "ECOMLOAD_SEASON_PROMO_PVPS_PRE/POST_BF_88627_ZARA_TR",
+        "endDate": "2027-07-11T23:00:00Z",
+        "startDate": "2026-11-25T21:00:00Z"
+       }
+      }
+     }
+    },
+    {
+     "identifier": {
+      "id": 5,
+      "reference": "0434465708105-I2026",
+      "sku": 551386084,
+      "equivalentSizeId": 105
+     },
+     "nomenclature": {
+      "name": "XL"
+     },
+     "availability": "low_on_stock",
+     "pricing": {
+      "price": {
+       "current": {
+        "value": 169000,
+        "currency": {
+         "code": "TRY",
+         "exponent": -2
+        }
+       },
+       "discount": {
+        "label": "-41%",
+        "showDisclaimer": false
+       },
+       "previous": {
+        "value": 289000,
+        "currency": {
+         "code": "TRY",
+         "exponent": -2
+        }
+       },
+       "promotion": {
+        "name": "ECOMLOAD_SEASON_PROMO_PVPS_PRE/POST_BF_88627_ZARA_TR",
+        "endDate": "2027-07-11T23:00:00Z",
+        "startDate": "2026-11-25T21:00:00Z"
+       }
+      }
+     }
+    }
+   ]
+  },
+  "559653821": {
+   "identifier": {
+    "id": "559653821",
+    "displayReference": "6318/333",
+    "productParentId": "559652709",
+    "productParentReference": "06318333-I2026",
+    "reference": "C06318333704000-I2026"
+   },
+   "name": "Dik Yaka Kuşaklı Kısa Kaban",
+   "type": "Wear",
+   "seo": {
+    "seoProductId": "06318333",
+    "discernProductId": 559653821,
+    "keyword": "dik-yaka-kusakl%C4%B1-k%C4%B1sa-kaban"
+   },
+   "color": {
+    "id": "704",
+    "name": "TABA"
+   },
+   "pricing": {
+    "price": {
+     "current": {
+      "value": 359000,
+      "currency": {
+       "code": "TRY",
+       "exponent": -2
+      }
+     }
+    }
+   },
+   "sizes": [
+    {
+     "identifier": {
+      "id": 1,
+      "reference": "0631833370401-I2026",
+      "sku": 559652717,
+      "equivalentSizeId": 101
+     },
+     "nomenclature": {
+      "name": "XS"
+     },
+     "availability": "low_on_stock",
+     "pricing": {
+      "price": {
+       "current": {
+        "value": 359000,
+        "currency": {
+         "code": "TRY",
+         "exponent": -2
+        }
+       }
+      }
+     }
+    },
+    {
+     "identifier": {
+      "id": 2,
+      "reference": "0631833370402-I2026",
+      "sku": 559652718,
+      "equivalentSizeId": 102
+     },
+     "nomenclature": {
+      "name": "S"
+     },
+     "availability": "in_stock",
+     "pricing": {
+      "price": {
+       "current": {
+        "value": 359000,
+        "currency": {
+         "code": "TRY",
+         "exponent": -2
+        }
+       }
+      }
+     }
+    },
+    {
+     "identifier": {
+      "id": 3,
+      "reference": "0631833370403-I2026",
+      "sku": 559652719,
+      "equivalentSizeId": 103
+     },
+     "nomenclature": {
+      "name": "M"
+     },
+     "availability": "in_stock",
+     "pricing": {
+      "price": {
+       "current": {
+        "value": 359000,
+        "currency": {
+         "code": "TRY",
+         "exponent": -2
+        }
+       }
+      }
+     }
+    },
+    {
+     "identifier": {
+      "id": 4,
+      "reference": "0631833370404-I2026",
+      "sku": 559652720,
+      "equivalentSizeId": 104
+     },
+     "nomenclature": {
+      "name": "L"
+     },
+     "availability": "in_stock",
+     "pricing": {
+      "price": {
+       "current": {
+        "value": 359000,
+        "currency": {
+         "code": "TRY",
+         "exponent": -2
+        }
+       }
+      }
+     }
+    },
+    {
+     "identifier": {
+      "id": 5,
+      "reference": "0631833370405-I2026",
+      "sku": 559652721,
+      "equivalentSizeId": 105
+     },
+     "nomenclature": {
+      "name": "XL"
+     },
+     "availability": "in_stock",
+     "pricing": {
+      "price": {
+       "current": {
+        "value": 359000,
+        "currency": {
+         "code": "TRY",
+         "exponent": -2
+        }
+       }
+      }
+     }
+    },
+    {
+     "identifier": {
+      "id": 6,
+      "reference": "0631833370406-I2026",
+      "sku": 559652710,
+      "equivalentSizeId": 106
+     },
+     "nomenclature": {
+      "name": "XXL"
+     },
+     "availability": "in_stock",
+     "pricing": {
+      "price": {
+       "current": {
+        "value": 359000,
+        "currency": {
+         "code": "TRY",
+         "exponent": -2
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  "567213589": {
+   "identifier": {
+    "id": "567213589",
+    "displayReference": "3046/323",
+    "productParentId": "567208754",
+    "productParentReference": "03046323-I2026",
+    "reference": "C03046323800000-I2026"
+   },
+   "name": "KUŞAKLI KRUVAZE KABAN",
+   "type": "Wear",
+   "seo": {
+    "seoProductId": "03046323",
+    "discernProductId": 567213589,
+    "keyword": "kusakli-kruvaze-kaban"
+   },
+   "color": {
+    "id": "800",
+    "name": "Siyah"
+   },
+   "pricing": {
+    "price": {
+     "current": {
+      "value": 429000,
+      "currency": {
+       "code": "TRY",
+       "exponent": -2
+      }
+     }
+    }
+   },
+   "sizes": [
+    {
+     "identifier": {
+      "id": 1,
+      "reference": "0304632380001-I2026",
+      "sku": 567208755,
+      "equivalentSizeId": 101
+     },
+     "nomenclature": {
+      "name": "XS"
+     },
+     "availability": "out_of_stock",
+     "pricing": {
+      "price": {
+       "current": {
+        "value": 429000,
+        "currency": {
+         "code": "TRY",
+         "exponent": -2
+        }
+       }
+      }
+     }
+    },
+    {
+     "identifier": {
+      "id": 2,
+      "reference": "0304632380002-I2026",
+      "sku": 567208756,
+      "equivalentSizeId": 102
+     },
+     "nomenclature": {
+      "name": "S"
+     },
+     "availability": "out_of_stock",
+     "pricing": {
+      "price": {
+       "current": {
+        "value": 429000,
+        "currency": {
+         "code": "TRY",
+         "exponent": -2
+        }
+       }
+      }
+     }
+    },
+    {
+     "identifier": {
+      "id": 3,
+      "reference": "0304632380003-I2026",
+      "sku": 567208757,
+      "equivalentSizeId": 103
+     },
+     "nomenclature": {
+      "name": "M"
+     },
+     "availability": "low_on_stock",
+     "pricing": {
+      "price": {
+       "current": {
+        "value": 429000,
+        "currency": {
+         "code": "TRY",
+         "exponent": -2
+        }
+       }
+      }
+     }
+    },
+    {
+     "identifier": {
+      "id": 4,
+      "reference": "0304632380004-I2026",
+      "sku": 567208758,
+      "equivalentSizeId": 104
+     },
+     "nomenclature": {
+      "name": "L"
+     },
+     "availability": "in_stock",
+     "pricing": {
+      "price": {
+       "current": {
+        "value": 429000,
+        "currency": {
+         "code": "TRY",
+         "exponent": -2
+        }
+       }
+      }
+     }
+    },
+    {
+     "identifier": {
+      "id": 5,
+      "reference": "0304632380005-I2026",
+      "sku": 567208759,
+      "equivalentSizeId": 105
+     },
+     "nomenclature": {
+      "name": "XL"
+     },
+     "availability": "in_stock",
+     "pricing": {
+      "price": {
+       "current": {
+        "value": 429000,
+        "currency": {
+         "code": "TRY",
+         "exponent": -2
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  "568076211": {
+   "identifier": {
+    "id": "568076211",
+    "displayReference": "7522/283",
+    "productParentId": "568072231",
+    "productParentReference": "07522283-I2026",
+    "reference": "C07522283505000-I2026"
+   },
+   "name": "ZW COLLECTION %100 YÜN UZUN KABAN",
+   "type": "Wear",
+   "seo": {
+    "seoProductId": "07522283",
+    "discernProductId": 568076211,
+    "keyword": "zw-collection-100-yun-uzun-kaban"
+   },
+   "color": {
+    "id": "505",
+    "name": "Haki"
+   },
+   "pricing": {
+    "price": {
+     "current": {
+      "value": 899000,
+      "currency": {
+       "code": "TRY",
+       "exponent": -2
+      }
+     }
+    }
+   },
+   "sizes": [
+    {
+     "identifier": {
+      "id": 1,
+      "reference": "0752228350501-I2026",
+      "sku": 568072232,
+      "equivalentSizeId": 101
+     },
+     "nomenclature": {
+      "name": "XS"
+     },
+     "availability": "out_of_stock",
+     "pricing": {
+      "price": {
+       "current": {
+        "value": 899000,
+        "currency": {
+         "code": "TRY",
+         "exponent": -2
+        }
+       }
+      }
+     }
+    },
+    {
+     "identifier": {
+      "id": 2,
+      "reference": "0752228350502-I2026",
+      "sku": 568072233,
+      "equivalentSizeId": 102
+     },
+     "nomenclature": {
+      "name": "S"
+     },
+     "availability": "out_of_stock",
+     "pricing": {
+      "price": {
+       "current": {
+        "value": 899000,
+        "currency": {
+         "code": "TRY",
+         "exponent": -2
+        }
+       }
+      }
+     }
+    },
+    {
+     "identifier": {
+      "id": 3,
+      "reference": "0752228350503-I2026",
+      "sku": 568072234,
+      "equivalentSizeId": 103
+     },
+     "nomenclature": {
+      "name": "M"
+     },
+     "availability": "in_stock",
+     "pricing": {
+      "price": {
+       "current": {
+        "value": 899000,
+        "currency": {
+         "code": "TRY",
+         "exponent": -2
+        }
+       }
+      }
+     }
+    },
+    {
+     "identifier": {
+      "id": 4,
+      "reference": "0752228350504-I2026",
+      "sku": 568072235,
+      "equivalentSizeId": 104
+     },
+     "nomenclature": {
+      "name": "L"
+     },
+     "availability": "out_of_stock",
+     "pricing": {
+      "price": {
+       "current": {
+        "value": 899000,
+        "currency": {
+         "code": "TRY",
+         "exponent": -2
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  "612704443": {
+   "identifier": {
+    "id": "612704443",
+    "displayReference": "4344/657",
+    "productParentId": "551386083",
+    "productParentReference": "04344657-I2026",
+    "reference": "C04344657809016-I2026"
+   },
+   "name": "KEMERLİ KUMAŞ KABAN",
+   "type": "Wear",
+   "seo": {
+    "seoProductId": "04344657",
+    "discernProductId": 612704443,
+    "keyword": "kemerli-kumas-kaban"
+   },
+   "color": {
+    "id": "809",
+    "name": "Orta-gri"
+   },
+   "pricing": {
+    "price": {
+     "current": {
+      "value": 169000,
+      "currency": {
+       "code": "TRY",
+       "exponent": -2
+      }
+     },
+     "discount": {
+      "label": "-41%",
+      "showDisclaimer": false
+     },
+     "previous": {
+      "value": 289000,
+      "currency": {
+       "code": "TRY",
+       "exponent": -2
+      }
+     },
+     "promotion": {
+      "name": "ECOMLOAD_SEASON_PROMO_PVPS_PRE/POST_BF_88627_ZARA_TR",
+      "endDate": "2027-07-11T23:00:00Z",
+      "startDate": "2026-11-25T21:00:00Z"
+     }
+    }
+   },
+   "sizes": [
+    {
+     "identifier": {
+      "id": 2,
+      "reference": "0434465780902-I2026",
+      "sku": 551386085,
+      "equivalentSizeId": 102
+     },
+     "nomenclature": {
+      "name": "S"
+     },
+     "availability": "out_of_stock",
+     "pricing": {
+      "price": {
+       "current": {
+        "value": 169000,
+        "currency": {
+         "code": "TRY",
+         "exponent": -2
+        }
+       },
+       "discount": {
+        "label": "-41%",
+        "showDisclaimer": false
+       },
+       "previous": {
+        "value": 289000,
+        "currency": {
+         "code": "TRY",
+         "exponent": -2
+        }
+       },
+       "promotion": {
+        "name": "ECOMLOAD_SEASON_PROMO_PVPS_PRE/POST_BF_88627_ZARA_TR",
+        "endDate": "2027-07-11T23:00:00Z",
+        "startDate": "2026-11-25T21:00:00Z"
+       }
+      }
+     }
+    },
+    {
+     "identifier": {
+      "id": 3,
+      "reference": "0434465780903-I2026",
+      "sku": 551386086,
+      "equivalentSizeId": 103
+     },
+     "nomenclature": {
+      "name": "M"
+     },
+     "availability": "out_of_stock",
+     "pricing": {
+      "price": {
+       "current": {
+        "value": 169000,
+        "currency": {
+         "code": "TRY",
+         "exponent": -2
+        }
+       },
+       "discount": {
+        "label": "-41%",
+        "showDisclaimer": false
+       },
+       "previous": {
+        "value": 289000,
+        "currency": {
+         "code": "TRY",
+         "exponent": -2
+        }
+       },
+       "promotion": {
+        "name": "ECOMLOAD_SEASON_PROMO_PVPS_PRE/POST_BF_88627_ZARA_TR",
+        "endDate": "2027-07-11T23:00:00Z",
+        "startDate": "2026-11-25T21:00:00Z"
+       }
+      }
+     }
+    },
+    {
+     "identifier": {
+      "id": 4,
+      "reference": "0434465780904-I2026",
+      "sku": 551386087,
+      "equivalentSizeId": 104
+     },
+     "nomenclature": {
+      "name": "L"
+     },
+     "availability": "low_on_stock",
+     "pricing": {
+      "price": {
+       "current": {
+        "value": 169000,
+        "currency": {
+         "code": "TRY",
+         "exponent": -2
+        }
+       },
+       "discount": {
+        "label": "-41%",
+        "showDisclaimer": false
+       },
+       "previous": {
+        "value": 289000,
+        "currency": {
+         "code": "TRY",
+         "exponent": -2
+        }
+       },
+       "promotion": {
+        "name": "ECOMLOAD_SEASON_PROMO_PVPS_PRE/POST_BF_88627_ZARA_TR",
+        "endDate": "2027-07-11T23:00:00Z",
+        "startDate": "2026-11-25T21:00:00Z"
+       }
+      }
+     }
+    },
+    {
+     "identifier": {
+      "id": 5,
+      "reference": "0434465780905-I2026",
+      "sku": 551386088,
+      "equivalentSizeId": 105
+     },
+     "nomenclature": {
+      "name": "XL"
+     },
+     "availability": "in_stock",
+     "pricing": {
+      "price": {
+       "current": {
+        "value": 169000,
+        "currency": {
+         "code": "TRY",
+         "exponent": -2
+        }
+       },
+       "discount": {
+        "label": "-41%",
+        "showDisclaimer": false
+       },
+       "previous": {
+        "value": 289000,
+        "currency": {
+         "code": "TRY",
+         "exponent": -2
+        }
+       },
+       "promotion": {
+        "name": "ECOMLOAD_SEASON_PROMO_PVPS_PRE/POST_BF_88627_ZARA_TR",
+        "endDate": "2027-07-11T23:00:00Z",
+        "startDate": "2026-11-25T21:00:00Z"
+       }
+      }
+     }
+    }
+   ]
+  }
+ }
+}

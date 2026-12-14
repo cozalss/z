@@ -1,0 +1,5 @@
+# secrets and machine-local state: never commit
+config.local.json
+data/
+logs/
+node_modules/
