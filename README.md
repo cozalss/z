@@ -36,12 +36,24 @@ Günlük: `logs\zara-takip.log`
 
 ## GitHub Actions ile ücretsiz çalıştırma
 
-`.github/workflows/takip.yml` iş akışı GitHub'ın sunucularında 5 dakikada bir tek kontrol yapar
-(GitHub'ın izin verdiği en sık aralık; yoğun saatlerde gecikebilir). Gerekenler:
+`.github/workflows/takip.yml` iş akışı GitHub'ın sunucularında her çalıştırıldığında tek kontrol yapar.
+GitHub'ın kendi zamanlayıcısı (`schedule`) güvenilmez olduğundan (günde yalnızca birkaç kez tetikleniyor)
+asıl saat **cron-job.org**'dur: iş akışını GitHub API'siyle (`workflow_dispatch`) başlatır. İş akışındaki
+`schedule` yalnızca yedektir. Gerekenler:
 
-1. Depo GitHub'a gönderilir (5 dakikalık aralık yalnızca herkese açık depoda ücretsizdir).
-2. Depo ayarlarında iki gizli değişken tanımlanır: `ZARA_TELEGRAM_TOKEN` ve `ZARA_TELEGRAM_CHAT_ID`.
-3. Actions sekmesinden "Takip" iş akışı bir kez elle çalıştırılır; Telegram'a "kuruldu ve çalışıyor" mesajı gelmelidir.
+1. Depo GitHub'a gönderilir (sık çalıştırma yalnızca herkese açık depoda ücretsizdir).
+2. Depo ayarlarında gizli değişkenler tanımlanır: `ZARA_TELEGRAM_TOKEN`, `ZARA_TELEGRAM_CHAT_ID`
+   ve isteğe bağlı `ZARA_HEALTHCHECK_URL` (healthchecks.io ping adresi).
+3. Yalnızca bu depoya, yalnızca "Actions: Read and write" izniyle sınırlı bir fine-grained GitHub anahtarı oluşturulur.
+4. cron-job.org'da bu anahtarla şu adrese `POST` yapan işler kurulur
+   (`Authorization: Bearer <anahtar>`, `Accept: application/vnd.github+json`, gövde `{"ref":"main"}`, saat dilimi Europe/Istanbul):
+   `https://api.github.com/repos/cozalss/z/actions/workflows/takip.yml/dispatches`
+   - **z takip 5dk:** her saat, 2-7-12-…-57. dakikalarda.
+   - **z gece 00-25:** her gece 00:00–00:25 arası dakikada bir (Zara fiyat düşüşlerini bu aralıkta yayınlıyor).
+   - **z 1 ocak aksam:** 1 Ocak 18:00–23:59 arası dakikada bir (kış indiriminin en olası başlangıcı); 2 Ocak'ta kendiliğinden biter.
+5. healthchecks.io'da 5 dakikalık bir kontrol açılır ve Telegram'a bağlanır; iş akışı her çalışmada oraya ping atar.
+   Ping 20 dakika gelmezse (sistem durduysa) Telegram'a uyarı gelir.
+6. Actions sekmesinden "Takip" iş akışı bir kez elle çalıştırılır; Telegram'a "kuruldu ve çalışıyor" mesajı gelmelidir.
 
 Kırmızı (başarısız) bir çalışma Zara'ya ulaşılamadığını gösterir; art arda 6 başarısızlıkta Telegram'a
 "ÇALIŞMIYOR" uyarısı gider. İki kontrol arası 60 dakikayı aşarsa "... çalışmadı" uyarısı gelir.
