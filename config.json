@@ -27,20 +27,6 @@
       "targetPrice": 800
     },
     {
-      "id": "kardes",
-      "type": "product",
-      "label": "Suni Kürk Ceket 6318/027 (en yakın model)",
-      "seoId": "06318027",
-      "ref": "6318/027",
-      "slug": "suni-kurk-ceket",
-      "section": "WOMAN",
-      "colorIncludesAny": [
-        "kahve"
-      ],
-      "sizes": [],
-      "targetPrice": 800
-    },
-    {
       "id": "benzer",
       "type": "search",
       "label": "Benzer kısa suni kürk kabanlar",
