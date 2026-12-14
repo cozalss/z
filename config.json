@@ -24,7 +24,7 @@
         "kahve"
       ],
       "sizes": [],
-      "targetPrice": 590
+      "targetPrice": 800
     },
     {
       "id": "benzer",
@@ -49,7 +49,7 @@
         "tütün"
       ],
       "sizes": [],
-      "targetPrice": 590
+      "targetPrice": 800
     }
   ],
   "notify": {
