@@ -14,7 +14,7 @@ test('sends a first heartbeat on the very first healthy run', () => {
 
   assert.deepEqual(types(result), ['HEARTBEAT']);
   assert.match(result.events[0].title, /kuruldu/);
-  assert.equal(result.events[0].priority, 3, 'a reset state is announced with sound');
+  assert.equal(result.events[0].priority, 2, 'a reset is announced silently, so a cache outage cannot ring every run');
   assert.match(result.events[0].message, /sıfırdan/);
   assert.equal(result.next.lastHeartbeatAt, NOW);
 });
@@ -61,6 +61,26 @@ test('does not send a heartbeat while failing', () => {
 
   assert.deepEqual(types(result), []);
   assert.equal(result.next.lastHeartbeatAt, null);
+});
+
+test('a source failing while the other still works is not an outage, but is reported once after an hour', async () => {
+  const { DEGRADED_ALERT_AFTER_RUNS } = await import('../src/health.js');
+  let previous = { lastHeartbeatAt: NOW };
+  const seen = [];
+  for (let run = 1; run <= DEGRADED_ALERT_AFTER_RUNS + 2; run += 1) {
+    const result = evaluateHealth({ ...BASE, previous, errors: [], warnings: ['Hedef: Ürün sayfası HTTP 403 döndü'], now: NOW + run });
+    seen.push(...types(result));
+    previous = result.next;
+  }
+
+  assert.deepEqual(seen, ['MONITOR_DEGRADED'], 'one calm notice, never MONITOR_DOWN');
+  assert.equal(previous.consecutiveFailures, 0);
+  const clean = evaluateHealth({ ...BASE, previous, errors: [], now: NOW + 100 });
+  assert.equal(clean.next.consecutiveDegraded, 0, 'a clean run starts the count again');
+});
+
+test('a null health state from an old or damaged file is treated as empty', () => {
+  assert.deepEqual(types(evaluateHealth({ ...BASE, previous: null, errors: [], now: NOW })), ['HEARTBEAT']);
 });
 
 test('reports a pause between runs once it reaches the gap threshold', () => {

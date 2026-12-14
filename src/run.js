@@ -10,8 +10,9 @@ import { fileURLToPath } from 'node:url';
 import { judgeRun, runCheck } from './check.js';
 import { loadConfig } from './config.js';
 import { PRIORITY } from './evaluate.js';
+import { handOverPing, pingHealthcheck } from './healthcheck.js';
 import { acquireLock, refreshLock } from './lock.js';
-import { createLogger } from './logger.js';
+import { createLogger, toLogLine } from './logger.js';
 import { createNotifier } from './notify.js';
 import { loadState, saveState } from './state.js';
 import { createZaraClient } from './zara-client.js';
@@ -24,7 +25,6 @@ const PATHS = Object.freeze({
   log: join(ROOT, 'logs', 'zara-takip.log'),
 });
 const JITTER_RATIO = 0.2;
-const HEALTHCHECK_TIMEOUT_MS = 10_000;
 const FALLBACK_POLL_SECONDS = 60; // used only when config.json cannot be read
 const BROKEN_CYCLES_BEFORE_ALERT = 5;
 const TEST_URL = 'https://www.zara.com/tr/';
@@ -36,27 +36,12 @@ function withJitter(seconds) {
   return Math.round((seconds - spread + Math.random() * 2 * spread) * 1000);
 }
 
-/**
- * Dead-man's switch: an outside service (healthchecks.io) alerts the phone through its own channel
- * when these pings stop, which is the only way to learn that the watcher is not running at all.
- * A '/fail' ping reports at once that alerts cannot reach the phone.
- */
-async function pingHealthcheck(url, outcome, logger) {
-  if (!url || outcome === 'skip') return;
-  const target = new URL(url);
-  if (outcome === 'fail') target.pathname = `${target.pathname.replace(/\/$/, '')}/fail`;
-  try {
-    const response = await fetch(target, { signal: AbortSignal.timeout(HEALTHCHECK_TIMEOUT_MS) });
-    if (!response.ok) await logger.warn(`Sağlık pingi HTTP ${response.status} döndü`);
-  } catch (error) {
-    await logger.warn(`Sağlık pingi gönderilemedi: ${error.message}`);
-  }
-}
+const isGitHubActions = () => process.env.GITHUB_ACTIONS === 'true';
 
 /** GitHub Actions turns these lines into visible annotations on the run page. */
 function annotate(level, message) {
-  if (process.env.GITHUB_ACTIONS !== 'true') return;
-  process.stdout.write(`::${level}::${message.replace(/%/g, '%25').replace(/\r?\n/g, '%0A')}\n`);
+  if (!isGitHubActions()) return;
+  process.stdout.write(`::${level}::${message.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')}\n`);
 }
 
 async function buildDeps(logger, dryRun) {
@@ -71,7 +56,7 @@ async function buildDeps(logger, dryRun) {
 }
 
 /**
- * Runs one check and persists the result.
+ * Runs one check and persists the result. The caller reports the verdict to the dead-man switch.
  * @param {object | null} carriedState state from an earlier cycle whose save failed; it is newer than the file on disk
  * @returns {Promise<{ result: object, unsavedState: object | null, verdict: object }>}
  */
@@ -94,7 +79,6 @@ async function checkOnce({ config, client, notifier, logger, dryRun }, carriedSt
     unsavedState = result.nextState;
   }
   const verdict = judgeRun(result, { saveFailed: unsavedState !== null, failureThreshold: config.failureThreshold });
-  await pingHealthcheck(config.healthcheckUrl, verdict.ping, logger);
   return { result, unsavedState, verdict };
 }
 
@@ -136,6 +120,7 @@ async function runDaemon(logger) {
       // Settings are re-read every cycle, so edits to config.json apply without a restart.
       const deps = await buildDeps(logger, false);
       const outcome = await checkOnce(deps, unsavedState);
+      await pingHealthcheck(deps.config.healthcheckUrl, outcome.verdict.ping, logger);
       unsavedState = outcome.unsavedState;
       seconds = outcome.result.hasListedProduct ? deps.config.hotPollSeconds : deps.config.pollSeconds;
       lastGoodDeps = deps;
@@ -176,12 +161,21 @@ async function runSingleCheck(deps) {
   }
   const { result, verdict } = await checkOnce(deps);
   if (deps.dryRun) {
-    for (const event of result.events) process.stdout.write(`\n[${event.type}] ${event.title}\n${event.message}\n${event.url ?? ''}\n`);
+    for (const event of result.events) process.stdout.write(`[${event.type}] ${toLogLine(`${event.title} | ${event.message} | ${event.url ?? ''}`)}\n`);
+    return 0; // a dry run changes nothing, so it tells the dead-man switch nothing either
   }
+  if (!(await handOverPing(verdict.ping))) await pingHealthcheck(deps.config.healthcheckUrl, verdict.ping, deps.logger);
+
   for (const event of result.undelivered) annotate('error', `Telegram'a ulaşmadı (sonraki kontrolde tekrar denenecek): ${event.title}`);
   if (verdict.broken) annotate('error', `Takip sorunlu: ${result.errors.join(' | ') || 'bildirim ya da kayıt hatası'}`);
+  else if (verdict.down) annotate('error', `Zara art arda kontrol edilemedi (Telegram'a bildirildi): ${result.errors.join(' | ')}`);
   else if (verdict.degraded) annotate('warning', `Geçici hata, sonraki kontrolde tekrar denenecek: ${result.errors.join(' | ')}`);
-  // A red run (and GitHub's e-mail) means the owner must act; a passing hiccup stays green.
+  if (isGitHubActions() && !deps.notifier.hasRemoteChannel) {
+    annotate('error', 'Telegram bağlı değil: alarmlar telefona ulaşamaz.');
+    return 1;
+  }
+  // A red run (and GitHub's e-mail) means the owner must act; a passing hiccup or an outage that
+  // Telegram and the dead-man switch already report stays green.
   return verdict.broken ? 1 : 0;
 }
 

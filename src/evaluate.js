@@ -1,6 +1,6 @@
 // Pure decision logic: previous state + fresh offers -> notification events + next state.
 
-import { isBuyable } from './parse.js';
+import { isBuyable, sameRef } from './parse.js';
 import { formatTl, normalizeTr } from './text.js';
 
 export const PRIORITY = Object.freeze({ MAX: 5, HIGH: 4, NORMAL: 3, LOW: 2 });
@@ -10,15 +10,21 @@ const UNKNOWN_SIZE_LABEL = 'beden bilgisi yok';
 // An offer must be absent this long (in complete, error-free cycles) before its alert state is forgotten.
 const FORGET_HIT_AFTER_MS = 60 * MS_PER_MINUTE;
 
-export function matchesWatch(offer, watch) {
-  if (watch.ref && offer.ref !== watch.ref) return false;
-  const name = normalizeTr(offer.name);
+/** The wanted colour is recognised by name ("kahve" in "Koyu kahverengi") or by Zara's colour code ("700"). */
+function matchesColor(offer, watch) {
+  const terms = watch.colorIncludesAny ?? [];
+  const ids = watch.colorIds ?? [];
+  if (terms.length === 0 && ids.length === 0) return true;
   const color = normalizeTr(offer.color);
+  return terms.some((term) => color.includes(normalizeTr(term))) || ids.includes(offer.colorId);
+}
+
+export function matchesWatch(offer, watch) {
+  if (watch.ref && !sameRef(offer.ref, watch.ref)) return false;
+  const name = normalizeTr(offer.name);
   if ((watch.nameIncludesAll ?? []).some((term) => !name.includes(normalizeTr(term)))) return false;
   if ((watch.nameExcludes ?? []).some((term) => name.includes(normalizeTr(term)))) return false;
-  const colorTerms = watch.colorIncludesAny ?? [];
-  if (colorTerms.length > 0 && !colorTerms.some((term) => color.includes(normalizeTr(term)))) return false;
-  return true;
+  return matchesColor(offer, watch);
 }
 
 /** Names of the wanted sizes that are buyable right now at or below the target price. */
@@ -39,29 +45,45 @@ function describeOffer(offer) {
   return `${offer.name} · ${offer.color} · ${formatTl(offer.price)}${old}`;
 }
 
-function targetHitEvent(watch, offer, hitSizes, isReminder) {
+const OTHER_COLOUR_NOTE = 'Bu, izlediğin ürünün başka bir rengi. Kahverengiyse (Zara rengin adını değiştirmiş olabilir) hemen bak.';
+
+function targetHitEvent(watch, offer, hitSizes, { isReminder, isWanted }) {
+  const lines = [describeOffer(offer), `Alınabilir beden: ${hitSizes.join(', ')}`, `Hedef: ${formatTl(watch.targetPrice)} ve altı. Hemen satın al, sepet stok ayırmaz.`];
   return {
     type: 'TARGET_HIT',
     watchId: watch.id,
     offerKey: offer.key,
-    priority: PRIORITY.MAX,
+    priority: isWanted ? PRIORITY.MAX : PRIORITY.HIGH,
     tags: ['rotating_light', 'shopping_bags'],
-    title: `${isReminder ? 'HATIRLATMA: ' : ''}HEDEF FİYAT! ${formatTl(offer.price)} - ${offer.name}`,
-    message: `${describeOffer(offer)}\nAlınabilir beden: ${hitSizes.join(', ')}\nHedef: ${formatTl(watch.targetPrice)} ve altı. Hemen satın al, sepet stok ayırmaz.`,
+    title: `${isReminder ? 'HATIRLATMA: ' : ''}${isWanted ? '' : 'BAŞKA RENK, '}HEDEF FİYAT! ${formatTl(offer.price)} - ${offer.name}`,
+    message: (isWanted ? lines : [...lines, OTHER_COLOUR_NOTE]).join('\n'),
     url: offer.url,
-    opensPage: !isReminder, // open the product page on the PC once, not on every reminder
+    opensPage: isWanted && !isReminder, // open the product page on the PC once, not on every reminder
   };
 }
 
-function priceDropEvent(watch, offer, previousPrice) {
+function priceDropEvent(watch, offer, previousPrice, isWanted) {
   return {
     type: 'PRICE_DROP',
     watchId: watch.id,
     offerKey: offer.key,
-    priority: watch.type === 'product' ? PRIORITY.HIGH : PRIORITY.NORMAL,
+    priority: watch.type === 'product' && isWanted ? PRIORITY.HIGH : PRIORITY.NORMAL,
     tags: ['chart_with_downwards_trend'],
     title: `Fiyat düştü: ${formatTl(previousPrice)} -> ${formatTl(offer.price)} - ${offer.name}`,
-    message: `${describeOffer(offer)}\nHedef: ${formatTl(watch.targetPrice)} ve altı.`,
+    message: [describeOffer(offer), `Hedef: ${formatTl(watch.targetPrice)} ve altı.`, ...(isWanted ? [] : [OTHER_COLOUR_NOTE])].join('\n'),
+    url: offer.url,
+  };
+}
+
+/** The watched product appeared in a colour that is not the wanted one: worth one calm look, never an alarm. */
+function otherColourEvent(watch, offer) {
+  return {
+    type: 'OTHER_COLOUR',
+    watchId: watch.id,
+    priority: PRIORITY.NORMAL,
+    tags: ['art'],
+    title: `Başka renkte satışta: ${watch.label}`,
+    message: `${describeOffer(offer)}\n${OTHER_COLOUR_NOTE}`,
     url: offer.url,
   };
 }
@@ -104,12 +126,12 @@ function delistedEvent(watch) {
   };
 }
 
-function evaluateOffer({ watch, offer, previous, now, remindMinutes, maxReminders }) {
+function evaluateOffer({ watch, offer, previous, now, remindMinutes, maxReminders, isWanted }) {
   const hitSizes = sizesAtTarget(offer, watch);
   if (hitSizes.length === 0) {
     const dropped = previous !== undefined && offer.price < previous.price;
     return {
-      event: dropped ? priceDropEvent(watch, offer, previous.price) : null,
+      event: dropped ? priceDropEvent(watch, offer, previous.price, isWanted) : null,
       record: { price: offer.price, hit: false, hitSizes: [], notifyCount: 0 },
     };
   }
@@ -122,7 +144,7 @@ function evaluateOffer({ watch, offer, previous, now, remindMinutes, maxReminder
   const shouldNotify = !wasHit || hasNewSize || reminderDue;
 
   return {
-    event: shouldNotify ? targetHitEvent(watch, offer, hitSizes, wasHit && !hasNewSize) : null,
+    event: shouldNotify ? targetHitEvent(watch, offer, hitSizes, { isReminder: wasHit && !hasNewSize, isWanted }) : null,
     record: {
       price: offer.price,
       hit: true,
@@ -140,30 +162,41 @@ function evaluateOffer({ watch, offer, previous, now, remindMinutes, maxReminder
  * @param {object} [input.previous]   state saved by the previous run for this watch
  * @param {number} input.now          epoch milliseconds
  */
-export function evaluateWatch({ watch, offers, previous = {}, now, remindMinutes, maxReminders, complete = true }) {
+export function evaluateWatch({ watch, offers, previous: savedState, now, remindMinutes, maxReminders, complete = true }) {
+  const previous = savedState ?? {};
+  const isProduct = watch.type === 'product';
+  const wanted = offers.filter((offer) => matchesWatch(offer, watch));
+  // A product watch also follows the product's other colours (offers are already limited to its id):
+  // Zara may rename the wanted colour, and a sale on it must not slip through the colour filter.
+  const followed = isProduct ? offers : wanted;
+  // "Listed" means listed in a wanted colour: another colour alone never raises the relisting alarm.
+  const listed = wanted.length > 0;
   const events = [];
-  const listed = offers.length > 0;
 
   // With no earlier state there is nothing to compare against. A listed product is still reported,
   // calmly: after a lost state it may be a relisting we would otherwise never mention.
   const isFirstRun = previous.listed === undefined;
-  if (watch.type === 'product' && isFirstRun && listed) events.push(firstSightEvent(watch, offers));
-  if (watch.type === 'product' && !isFirstRun) {
-    if (listed && previous.listed !== true) events.push(listedEvent(watch, offers));
+  if (isProduct && isFirstRun && offers.length > 0) events.push(firstSightEvent(watch, offers));
+  if (isProduct && !isFirstRun) {
+    if (listed && previous.listed !== true) events.push(listedEvent(watch, wanted));
     if (!listed && previous.listed === true) events.push(delistedEvent(watch));
   }
 
   const nextOffers = {};
-  for (const offer of offers.filter((candidate) => matchesWatch(candidate, watch))) {
+  for (const offer of followed) {
+    const isWanted = wanted.includes(offer);
+    const previousRecord = previous.offers?.[offer.key];
     const { event, record } = evaluateOffer({
       watch,
       offer,
-      previous: previous.offers?.[offer.key],
+      previous: previousRecord,
       now,
       remindMinutes,
-      maxReminders,
+      maxReminders: isWanted ? maxReminders : 0, // another colour is worth one alert, not a series of reminders
+      isWanted,
     });
     if (event) events.push(event);
+    else if (!isWanted && previousRecord === undefined && !isFirstRun) events.push(otherColourEvent(watch, offer));
     nextOffers[offer.key] = record;
   }
 

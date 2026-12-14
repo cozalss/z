@@ -9,7 +9,7 @@
   "hotPollSeconds": 20,
   "remindMinutes": 30,
   "maxReminders": 8,
-  "failureThreshold": 6,
+  "failureThreshold": 3,
   "heartbeatHours": 24,
   "watches": [
     {
@@ -22,6 +22,9 @@
       "section": "WOMAN",
       "colorIncludesAny": [
         "kahve"
+      ],
+      "colorIds": [
+        "700"
       ],
       "sizes": [],
       "targetPrice": 800

@@ -72,3 +72,44 @@ test('reads prices that arrive as numeric strings', () => {
 
   assert.equal(parseProductPage(page, STORE)[0].price, 6290);
 });
+
+test('reads a product id that arrives as a number or without its leading zero', async () => {
+  const { normalizeSeoId } = await import('../src/parse.js');
+  const page = structuredClone(fixture('page-listed.json'));
+  page.product.seo.seoProductId = 1255732;
+
+  assert.equal(parseProductPage(page, STORE)[0].seoId, '01255732');
+  assert.equal(parseProductPage(page, STORE)[0].key, '01255732:700');
+  assert.equal(normalizeSeoId('06318023'), '06318023');
+  assert.equal(normalizeSeoId(undefined), null);
+});
+
+test('compares references by their digits only', async () => {
+  const { sameRef } = await import('../src/parse.js');
+
+  assert.equal(sameRef('6318/023', '6318/023'), true);
+  assert.equal(sameRef('6318/023/700', '6318/023'), true, 'a colour suffix does not hide the product');
+  assert.equal(sameRef('6318 023', '6318/023'), true);
+  assert.equal(sameRef('6318/027', '6318/023'), false);
+  assert.equal(sameRef('6318/023', ''), false);
+});
+
+test('a zero or missing price is no price, so it can never look like a bargain', () => {
+  const page = structuredClone(fixture('page-listed.json'));
+  page.product.detail.colors[0].price = 0;
+  assert.deepEqual(parseProductPage(page, STORE), []);
+
+  const sized = structuredClone(fixture('page-listed.json'));
+  for (const size of sized.product.detail.colors[0].sizes) size.price = 0;
+  assert.ok(parseProductPage(sized, STORE)[0].sizes.every((size) => size.price === 6290), 'a zero size price falls back to the colour price');
+});
+
+test('"back soon" and "coming soon" sizes cannot be bought; unknown values count as buyable', async () => {
+  const { isBuyable } = await import('../src/parse.js');
+
+  assert.equal(isBuyable('back_soon'), false);
+  assert.equal(isBuyable('coming_soon'), false);
+  assert.equal(isBuyable('out_of_stock'), false);
+  assert.equal(isBuyable('low_on_stock'), true);
+  assert.equal(isBuyable('something_new'), true, 'a false alarm is cheaper than a missed one');
+});

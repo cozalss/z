@@ -249,7 +249,7 @@ test('sends alerts to Telegram with an open-product button, and heartbeats silen
   const notifier = createNotifier({
     notify: notifySettings({ ntfy: { enabled: false }, telegram: { enabled: true, token: '123456:abc', chatId: '42' } }),
     logger: silentLogger,
-    fetchImpl: async (url, options) => { requests.push({ url, body: JSON.parse(options.body) }); return { ok: true, status: 200 }; },
+    fetchImpl: async (url, options) => { requests.push({ url, body: JSON.parse(options.body) }); return { ok: true, status: 200, text: async () => '{"ok":true}' }; },
   });
 
   assert.equal((await notifier.send(EVENT)).delivered, true);
@@ -284,12 +284,43 @@ test('takes secrets from config.local.json and lets environment variables win', 
 
   const fromLocal = validateConfig(mergeSecrets(VALID, local, {}));
   const fromEnv = validateConfig(mergeSecrets(VALID, local, env));
-  const none = validateConfig(mergeSecrets(VALID, null, { ZARA_TELEGRAM_TOKEN: env.ZARA_TELEGRAM_TOKEN }));
 
   assert.equal(fromLocal.notify.telegram.chatId, '1');
   assert.equal(fromEnv.notify.telegram.chatId, '2');
   assert.equal(fromEnv.notify.telegram.token, env.ZARA_TELEGRAM_TOKEN);
-  assert.equal(none.notify.telegram.enabled, false, 'a token without a chat id must not half-enable Telegram');
+  assert.throws(() => mergeSecrets(VALID, null, { ZARA_TELEGRAM_TOKEN: env.ZARA_TELEGRAM_TOKEN }), /birlikte/, 'half a setup is an error, not a silent off');
+  assert.throws(() => mergeSecrets(VALID, null, { ...env, ZARA_TELEGRAM_CHAT_ID: ' \n' }), /birlikte/, 'a whitespace-only secret is an error');
+  assert.equal(validateConfig(mergeSecrets(VALID, null, { ZARA_TELEGRAM_TOKEN: '', ZARA_TELEGRAM_CHAT_ID: '' })).notify.telegram.enabled, false);
+});
+
+test('a Telegram answer of HTTP 200 with ok:false is not a delivery', async () => {
+  const notifier = createNotifier({
+    notify: notifySettings({ ntfy: { enabled: false }, telegram: { enabled: true, token: '123456:abc', chatId: '42' } }),
+    logger: silentLogger,
+    retryDelayMs: 0,
+    fetchImpl: async () => ({ ok: true, status: 200, text: async () => '{"ok":false,"description":"Bad Request: chat not found"}' }),
+  });
+
+  assert.deepEqual(await notifier.send(EVENT), { delivered: false, failed: ['telegram'] });
+});
+
+test('a link that does not lead to Zara is dropped from every channel', async () => {
+  const requests = [];
+  const notifier = createNotifier({
+    notify: notifySettings({ ntfy: { enabled: false }, telegram: { enabled: true, token: '123456:abc', chatId: '42' } }),
+    logger: silentLogger,
+    fetchImpl: async (url, options) => { requests.push(JSON.parse(options.body)); return { ok: true, status: 200, text: async () => '{"ok":true}' }; },
+  });
+
+  await notifier.send({ ...EVENT, url: 'https://evil.example/zara' });
+
+  assert.equal(requests[0].reply_markup, undefined);
+});
+
+test('accepts Zara colour codes in a watch', () => {
+  const config = validateConfig({ ...VALID, watches: [{ ...VALID.watches[0], colorIds: ['700'] }] });
+  assert.deepEqual(config.watches[0].colorIds, ['700']);
+  assert.throws(() => validateConfig({ ...VALID, watches: [{ ...VALID.watches[0], colorIds: [700] }] }), /colorIds/);
 });
 
 test('does not retry a rejected Telegram message and keeps Telegram\'s reason', async () => {
@@ -319,7 +350,7 @@ test('retries Telegram after a rate limit or a server error', async () => {
   const answers = [
     { ok: false, status: 429, text: async () => '{"ok":false,"parameters":{"retry_after":0}}' },
     { ok: false, status: 502, text: async () => 'Bad Gateway' },
-    { ok: true, status: 200 },
+    { ok: true, status: 200, text: async () => '{"ok":true,"result":{}}' },
   ];
   const notifier = createNotifier({
     notify: notifySettings({ ntfy: { enabled: false }, telegram: { enabled: true, token: '123456:abc', chatId: '42' } }),
@@ -341,4 +372,63 @@ test('trims pasted secrets and names their source when they are invalid', async 
   assert.equal(config.notify.telegram.token, `222222:${'b'.repeat(35)}`);
   assert.equal(config.notify.telegram.chatId, '2');
   assert.throws(() => validateConfig(mergeSecrets(VALID, null, { ...env, ZARA_TELEGRAM_TOKEN: 'bozuk' })), /kaynak: ZARA_TELEGRAM_TOKEN/);
+});
+
+test('the dead-man switch hears success, /fail, or nothing for a run that could not check Zara', async () => {
+  const { pingHealthcheck } = await import('../src/healthcheck.js');
+  const pinged = [];
+  const fetchImpl = async (url) => { pinged.push(String(url)); return { ok: true, status: 200 }; };
+
+  await pingHealthcheck('https://hc-ping.com/abc', 'success', silentLogger, fetchImpl);
+  await pingHealthcheck('https://hc-ping.com/abc/', 'fail', silentLogger, fetchImpl);
+  await pingHealthcheck('https://hc-ping.com/abc', 'skip', silentLogger, fetchImpl);
+  await pingHealthcheck(null, 'success', silentLogger, fetchImpl);
+
+  assert.deepEqual(pinged, ['https://hc-ping.com/abc', 'https://hc-ping.com/abc/fail']);
+});
+
+test('a failed ping is retried once and then only logged', async () => {
+  const { pingHealthcheck } = await import('../src/healthcheck.js');
+  const warnings = [];
+  let calls = 0;
+  const fetchImpl = async () => { calls += 1; throw new Error('ağ yok'); };
+
+  await pingHealthcheck('https://hc-ping.com/abc', 'success', { ...silentLogger, warn: async (message) => { warnings.push(message); } }, fetchImpl);
+
+  assert.equal(calls, 2);
+  assert.match(warnings[0], /ağ yok/);
+});
+
+test('on GitHub Actions the ping outcome is handed to the workflow step that runs after the state is saved', async () => {
+  const { handOverPing } = await import('../src/healthcheck.js');
+  await withTempDir(async (dir) => {
+    const output = join(dir, 'github-output');
+
+    assert.equal(await handOverPing('skip', { ZARA_DEFER_PING: 'true', GITHUB_OUTPUT: output }), true);
+    assert.equal(await readFile(output, 'utf8'), 'ping=skip\n');
+    assert.equal(await handOverPing('success', { GITHUB_OUTPUT: output }), false, 'without the flag the caller pings itself');
+    await assert.rejects(handOverPing('maybe', { ZARA_DEFER_PING: 'true', GITHUB_OUTPUT: output }), /Bilinmeyen/);
+  });
+});
+
+test('a log message is always one line, so Zara text cannot start a GitHub workflow command', async () => {
+  const { toLogLine } = await import('../src/logger.js');
+
+  assert.equal(toLogLine('ad\n::error::sahte\r\nson'), 'ad | ::error::sahte | son');
+});
+
+test('a state file whose parts have the wrong shape is repaired, a non-object root is set aside', async () => {
+  await withTempDir(async (dir) => {
+    const path = join(dir, 'state.json');
+    await writeFile(path, JSON.stringify({ watches: { hedef: null, benzer: { listed: false } }, health: [] }), 'utf8');
+
+    const repaired = await loadState(path);
+    assert.deepEqual(repaired.state, { watches: { benzer: { listed: false } }, health: {} });
+    assert.equal(repaired.warning, null);
+
+    await writeFile(path, 'null', 'utf8');
+    const reset = await loadState(path);
+    assert.deepEqual(reset.state, { watches: {}, health: {} });
+    assert.match(reset.warning, /bozuktu/);
+  });
 });

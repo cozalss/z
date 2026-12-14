@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 const DEFAULTS = Object.freeze({
   remindMinutes: 30,
   maxReminders: 8,
-  failureThreshold: 6,
+  failureThreshold: 3,
   heartbeatHours: 24,
   pollSeconds: 60,
   hotPollSeconds: 20,
@@ -55,6 +55,7 @@ function validateWatch(watch, index) {
     section: watch.section ?? 'WOMAN',
     sizes: optionalStringArray(watch.sizes, `${path}.sizes`),
     colorIncludesAny: optionalStringArray(watch.colorIncludesAny, `${path}.colorIncludesAny`),
+    colorIds: optionalStringArray(watch.colorIds, `${path}.colorIds`),
     nameIncludesAll: optionalStringArray(watch.nameIncludesAll, `${path}.nameIncludesAll`),
     nameExcludes: optionalStringArray(watch.nameExcludes, `${path}.nameExcludes`),
   };
@@ -164,6 +165,10 @@ export function mergeSecrets(raw, local, env) {
   // Secrets pasted into a web form often carry a stray space or newline.
   const envToken = env.ZARA_TELEGRAM_TOKEN?.trim();
   const envChatId = env.ZARA_TELEGRAM_CHAT_ID?.trim();
+  // Half a Telegram setup, or a secret that is only whitespace, would silently switch the phone off.
+  if (Boolean(env.ZARA_TELEGRAM_TOKEN || env.ZARA_TELEGRAM_CHAT_ID) && !(envToken && envChatId)) {
+    throw new Error('ZARA_TELEGRAM_TOKEN ve ZARA_TELEGRAM_CHAT_ID ortam değişkenleri birlikte ve dolu verilmeli');
+  }
   if (envToken && envChatId) {
     notify.telegram = { enabled: true, token: envToken, chatId: envChatId, source: 'ZARA_TELEGRAM_TOKEN / ZARA_TELEGRAM_CHAT_ID ortam değişkenleri' };
   }

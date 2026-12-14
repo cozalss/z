@@ -55,8 +55,18 @@ asıl saat **cron-job.org**'dur: iş akışını GitHub API'siyle (`workflow_dis
    Ping 20 dakika gelmezse (sistem durduysa) Telegram'a uyarı gelir.
 6. Actions sekmesinden "Takip" iş akışı bir kez elle çalıştırılır; Telegram'a "kuruldu ve çalışıyor" mesajı gelmelidir.
 
-Kırmızı (başarısız) bir çalışma Zara'ya ulaşılamadığını gösterir; art arda 6 başarısızlıkta Telegram'a
-"ÇALIŞMIYOR" uyarısı gider. İki kontrol arası 60 dakikayı aşarsa "... çalışmadı" uyarısı gelir.
+Ne zaman ne olur:
+- **Kırmızı çalışma** (GitHub e-posta atar) yalnızca bir alarm Telegram'a ulaşamadığında ya da kayıt
+  tutulamadığında olur; nöbetçiye de hemen `/fail` gider. Bunu başka hiçbir şey haber vermezdi.
+- **Zara'ya ulaşılamazsa** çalışma yeşil kalır (kesinti boyunca her çalışmada e-posta gelmesin diye),
+  nöbetçiye "yaşıyorum" sinyali gitmez; art arda 3 başarısızlıkta Telegram'a "ÇALIŞMIYOR" uyarısı gider,
+  20 dakika sinyal gelmezse nöbetçi de ayrıca uyarır.
+- **Bir kaynak** (ürün sayfası ya da arama) hata verip diğeri çalışırsa takip sürer; bu durum 12 kontrol
+  boyunca sürerse bir kez "kısmen çalışıyor" bildirimi gelir.
+- **Nöbetçi sinyali** ancak kayıt GitHub önbelleğine gerçekten kaydedildikten sonra gönderilir;
+  kaydedilemediyse `/fail` gider.
+- İki kontrol arası 60 dakikayı aşarsa "... çalışmadı" uyarısı gelir.
+
 Aynı anda hem burada hem Windows'ta çalıştırırsan her alarm iki kez gelir.
 
 ## Kendi sunucunda çalıştırma (7/24)

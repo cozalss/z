@@ -4,17 +4,35 @@
 
 // Only values known to mean 'cannot be bought' are excluded. An availability value Zara introduces
 // later is treated as buyable: a false alarm is cheaper than a missed one.
-const NOT_BUYABLE_AVAILABILITY = new Set(['out_of_stock', 'coming_soon']);
+const NOT_BUYABLE_AVAILABILITY = new Set(['out_of_stock', 'coming_soon', 'back_soon']);
 
 export function isBuyable(availability) {
   return !NOT_BUYABLE_AVAILABILITY.has(availability);
 }
 
 const KURUS_PER_LIRA = 100;
+const SEO_ID_DIGITS = 8;
 
+/** A missing, malformed or zero price is no price: 0 TL would otherwise look like the best deal ever. */
 function toLira(minorUnits) {
   const value = typeof minorUnits === 'string' && minorUnits.trim() !== '' ? Number(minorUnits) : minorUnits;
-  return Number.isFinite(value) ? value / KURUS_PER_LIRA : null;
+  return Number.isFinite(value) && value > 0 ? value / KURUS_PER_LIRA : null;
+}
+
+/** Zara's SEO ids are 8-digit strings ("06318023"). A number, or a lost leading zero, still means the same product. */
+export function normalizeSeoId(value) {
+  const digits = String(value ?? '').replace(/\D/g, '');
+  return digits === '' ? null : digits.padStart(SEO_ID_DIGITS, '0');
+}
+
+/**
+ * Whether an offer's reference ("6318/023", or a longer form such as "6318/023/700") is the watched one.
+ * Only the digits are compared, so a changed separator or a colour suffix cannot hide the product.
+ */
+export function sameRef(offerRef, watchRef) {
+  const offerDigits = String(offerRef ?? '').replace(/\D/g, '');
+  const watchDigits = String(watchRef ?? '').replace(/\D/g, '');
+  return watchDigits !== '' && offerDigits.startsWith(watchDigits);
 }
 
 /** "C06318023700000-I2025" -> "I2025" (I = kış, V = yaz). */
@@ -34,7 +52,7 @@ export function parseProductPage(json, store) {
   const colors = product?.detail?.colors;
   if (!Array.isArray(colors)) return [];
 
-  const seoId = product.seo?.seoProductId ?? null;
+  const seoId = normalizeSeoId(product.seo?.seoProductId);
   const keyword = product.seo?.keyword ?? '';
 
   return colors
@@ -68,7 +86,8 @@ export function parseSearchGrid(json, store) {
     .map((component) => {
       const priceInfo = component.pricing?.price;
       const price = toLira(priceInfo?.current?.value);
-      const { seoProductId: seoId, keyword = '', discernProductId } = component.seo;
+      const { keyword = '', discernProductId } = component.seo;
+      const seoId = normalizeSeoId(component.seo.seoProductId);
       return {
         key: `${seoId}:${component.color?.id ?? component.identifier.id}`,
         seoId,

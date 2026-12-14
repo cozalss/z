@@ -1,10 +1,11 @@
 name: Takip
 
 # The real clock is an external scheduler (cron-job.org) calling workflow_dispatch every few minutes:
-# GitHub's own schedule has been firing only a few times a day since mid-2026, so it is only a backup.
+# GitHub's own schedule has been firing only a few times a day since mid-2026, so it is only a backup,
+# set to minutes the external scheduler does not use.
 on:
   schedule:
-    - cron: '17,47 * * * *'
+    - cron: '10,40 * * * *'
   workflow_dispatch:
     inputs:
       dry_run:
@@ -19,6 +20,9 @@ permissions:
 concurrency:
   group: takip
   cancel-in-progress: false
+
+env:
+  STATE_KEY: zara-state-${{ github.run_id }}-${{ github.run_attempt }}
 
 jobs:
   check:
@@ -38,15 +42,17 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: data/state.json
-          key: zara-state-${{ github.run_id }}-${{ github.run_attempt }}
+          key: ${{ env.STATE_KEY }}
           restore-keys: zara-state-
 
       - name: Check Zara
+        id: check
+        timeout-minutes: 5 # a hung run must end well inside the dead-man switch's grace time
         env:
           DRY_RUN: ${{ inputs.dry_run }}
+          ZARA_DEFER_PING: 'true' # the ping waits until the state is confirmed saved (last step)
           ZARA_TELEGRAM_TOKEN: ${{ secrets.ZARA_TELEGRAM_TOKEN }}
           ZARA_TELEGRAM_CHAT_ID: ${{ secrets.ZARA_TELEGRAM_CHAT_ID }}
-          ZARA_HEALTHCHECK_URL: ${{ secrets.ZARA_HEALTHCHECK_URL }}
         run: |
           node --version
           if [ "$DRY_RUN" = "true" ]; then
@@ -64,7 +70,40 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: data/state.json
-          key: zara-state-${{ github.run_id }}-${{ github.run_attempt }}
+          key: ${{ env.STATE_KEY }}
+
+      # actions/cache/save only warns when an upload fails. A lost state means the next run alerts
+      # again, so the save is checked before the dead-man switch is told that all is well.
+      - name: Confirm state saved
+        id: confirm
+        if: always() && steps.check.outputs.ping != ''
+        uses: actions/cache/restore@v6
+        with:
+          path: data/state.json
+          key: ${{ env.STATE_KEY }}
+          lookup-only: true
+
+      - name: Report to the dead-man switch
+        if: always() && steps.check.outputs.ping != ''
+        env:
+          OUTCOME: ${{ steps.check.outputs.ping }}
+          STATE_SAVED: ${{ steps.confirm.outputs.cache-hit }}
+          HEALTHCHECK_URL: ${{ secrets.ZARA_HEALTHCHECK_URL }}
+        run: |
+          if [ -z "$HEALTHCHECK_URL" ]; then
+            echo "::warning::ZARA_HEALTHCHECK_URL is missing: the dead-man switch (healthchecks.io) is off."
+            exit 0
+          fi
+          if [ "$OUTCOME" = "success" ] && [ "$STATE_SAVED" != "true" ]; then
+            echo "::error::The state could not be saved to the cache: the next run may repeat alerts."
+            OUTCOME=fail
+          fi
+          case "$OUTCOME" in
+            success) target="$HEALTHCHECK_URL" ;;
+            fail) target="${HEALTHCHECK_URL%/}/fail" ;;
+            *) echo "Zara could not be checked: no proof of life sent."; exit 0 ;;
+          esac
+          curl -fsS -m 10 --retry 3 -o /dev/null "$target" || echo "::warning::The dead-man switch could not be reached."
 
       # GitHub switches off scheduled workflows in repositories with no activity for 60 days.
       # Re-enabling the workflow through the API resets that timer.

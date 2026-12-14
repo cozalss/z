@@ -106,3 +106,15 @@ test('does not retry a block (403) or a removed product (410)', async () => {
     assert.equal(calls, 1, `HTTP ${status}`);
   }
 });
+
+test('a 410 that is not Zara\'s own JSON answer is an error, not a delisting', async () => {
+  const { client } = clientWith(() => jsonResponse(410, '<html>Access Denied</html>'));
+
+  await assert.rejects(client.fetchProductPage(PRODUCT), /engelleme sayfası olabilir/);
+});
+
+test('a search answer whose components are null is an error', async () => {
+  const { client } = clientWith(() => jsonResponse(200, { components: null }));
+
+  await assert.rejects(client.searchGrid({ query: 'kaban' }), /components alanı yok/);
+});

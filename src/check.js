@@ -2,7 +2,7 @@
 
 import { collectOffers } from './collect.js';
 import { evaluateWatch, matchesWatch } from './evaluate.js';
-import { evaluateHealth } from './health.js';
+import { DEGRADED_ALERT_AFTER_RUNS, evaluateHealth } from './health.js';
 import { formatTl } from './text.js';
 
 const NO_PHONE_CHANNEL_WARNING = 'Telefona bildirim kanalı (Telegram) bağlı değil: alarmlar yalnızca bu bilgisayarda görünür';
@@ -33,7 +33,8 @@ async function checkWatch({ watch, previous, config, client, notifier, logger, n
   try {
     collected = await collectOffers(watch, client, config.store);
   } catch (error) {
-    return { watch, state: previous, events: [], errors: [`${watch.label}: ${error.message}`], summary: `${watch.label}: KONTROL EDİLEMEDİ` };
+    const failure = `${watch.label}: ${error.message}`;
+    return { watch, state: previous, events: [], errors: [failure], failure, warnings: [], summary: `${watch.label}: KONTROL EDİLEMEDİ` };
   }
 
   const { events, next } = evaluateWatch({
@@ -49,14 +50,16 @@ async function checkWatch({ watch, previous, config, client, notifier, logger, n
 
   // A retry of a lost push must not pop the toast and open the browser tab all over again.
   const undelivered = await deliver(events, notifier, { dryRun, remoteOnly: previous?.retryRemoteOnly === true });
-  const errors = collected.warnings.map((warning) => `${watch.label}: ${warning}`);
+  const warnings = collected.warnings.map((warning) => `${watch.label}: ${warning}`);
 
   return {
     watch,
     state: rollBackLost(next, previous, undelivered),
     events,
     undelivered,
-    errors,
+    errors: warnings,
+    failure: null,
+    warnings,
     summary: summarize(watch, collected.offers),
     hasListedProduct: watch.type === 'product' && next.listed,
   };
@@ -66,8 +69,9 @@ async function checkWatch({ watch, previous, config, client, notifier, logger, n
  * Puts back only the parts of the state whose alert did not reach the phone, so the next cycle raises
  * exactly those alerts again, and alerts that did arrive are not repeated.
  */
-function rollBackLost(next, previous = {}, undelivered) {
+function rollBackLost(next, savedState, undelivered) {
   if (undelivered.length === 0) return next;
+  const previous = savedState ?? {};
   const offers = { ...next.offers };
   let { listed } = next;
   for (const event of undelivered) {
@@ -89,26 +93,32 @@ function healthStateAfterDelivery(health, undelivered, previousHealth, failureTh
     ...(lost.has('MONITOR_DOWN') ? { alerted: false, consecutiveFailures: failureThreshold - 1 } : {}),
     ...(lost.has('MONITOR_RECOVERED') ? { alerted: true } : {}),
     ...(lost.has('MONITOR_GAP') ? { lastRunAt: previousHealth.lastRunAt } : {}),
+    ...(lost.has('MONITOR_DEGRADED') ? { consecutiveDegraded: DEGRADED_ALERT_AFTER_RUNS - 1 } : {}),
   };
 }
 
 /**
- * @returns {Promise<{ nextState: object, events: object[], errors: string[], undelivered: object[], hasListedProduct: boolean }>}
+ * @returns {Promise<{ nextState: object, events: object[], errors: string[], undelivered: object[], uncheckedWatches: number, hasListedProduct: boolean }>}
+ *   errors: every problem of this run, for the log; uncheckedWatches: watches that could not be checked at all
  */
 export async function runCheck({ config, state, client, notifier, logger, now, dryRun = false }) {
+  const savedWatches = state.watches ?? {};
+  const savedHealth = state.health ?? {};
   const results = await Promise.all(
     config.watches.map((watch) =>
-      checkWatch({ watch, previous: state.watches[watch.id], config, client, notifier, logger, now, dryRun }),
+      checkWatch({ watch, previous: savedWatches[watch.id], config, client, notifier, logger, now, dryRun }),
     ),
   );
 
   const errors = results.flatMap((result) => result.errors);
   for (const message of errors) await logger.warn(message);
   if (!notifier.hasRemoteChannel) await logger.warn(NO_PHONE_CHANNEL_WARNING);
+  const failures = results.map((result) => result.failure).filter((failure) => failure !== null);
 
   const health = evaluateHealth({
-    previous: state.health,
-    errors,
+    previous: savedHealth,
+    errors: failures,
+    warnings: results.flatMap((result) => result.warnings),
     now,
     failureThreshold: config.failureThreshold,
     heartbeatHours: config.heartbeatHours,
@@ -121,7 +131,7 @@ export async function runCheck({ config, state, client, notifier, logger, now, d
 
   const nextState = {
     watches: Object.fromEntries(results.filter((result) => result.state !== undefined).map((result) => [result.watch.id, result.state])),
-    health: healthStateAfterDelivery(health, undeliveredHealth, state.health, config.failureThreshold),
+    health: healthStateAfterDelivery(health, undeliveredHealth, savedHealth, config.failureThreshold),
   };
 
   await logger.info(`Kontrol bitti: ${results.map((result) => result.summary).join(' | ')}`);
@@ -130,22 +140,29 @@ export async function runCheck({ config, state, client, notifier, logger, now, d
     events: [...results.flatMap((result) => result.events), ...health.events],
     errors,
     undelivered,
+    uncheckedWatches: failures.length,
     hasListedProduct: results.some((result) => result.hasListedProduct === true),
   };
 }
 
 /**
- * Sorts a finished run into what the owner must hear about.
- * - broken: alerts did not reach the phone, or the state could not be kept, or Zara has failed long enough to alert
- * - degraded: some request failed, the next run retries (no alarm, no red run)
+ * Sorts a finished run into what the owner must hear about, and what the dead-man switch is told.
+ * - broken: alerts did not reach the phone, or the state could not be kept. The run turns red (GitHub
+ *   e-mails the owner) and the switch gets "fail", because nothing else would tell anyone.
+ * - down: Zara has failed long enough for the Telegram "not working" alert. The run stays green (no
+ *   e-mail on every run of an outage); the switch hears nothing and raises its own alarm.
+ * - The switch hears "success" only when every watch was really checked: a run that could not look at
+ *   Zara must never count as proof of life.
  */
 export function judgeRun(result, { saveFailed, failureThreshold }) {
   const down = (result.nextState.health.consecutiveFailures ?? 0) >= failureThreshold;
   const lostAlerts = result.undelivered.length > 0;
-  const broken = lostAlerts || saveFailed || down;
+  const broken = lostAlerts || saveFailed;
+  const blind = (result.uncheckedWatches ?? 0) > 0;
   return {
     broken,
+    down,
     degraded: !broken && result.errors.length > 0,
-    ping: lostAlerts || saveFailed ? 'fail' : down ? 'skip' : 'success',
+    ping: broken ? 'fail' : blind ? 'skip' : 'success',
   };
 }

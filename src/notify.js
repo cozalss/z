@@ -45,13 +45,29 @@ async function readErrorDetail(response) {
   }
 }
 
-async function postWithRetry(fetchImpl, url, init, label, retryDelayMs) {
+/** Telegram can answer a request it did not carry out with HTTP 200 and { ok: false }. */
+async function telegramRefusal(response) {
+  try {
+    const data = JSON.parse(await response.text());
+    return data?.ok === true ? null : String(data?.description ?? 'ok:false').slice(0, MAX_ERROR_DETAIL_LENGTH);
+  } catch {
+    return 'yanıt JSON değil';
+  }
+}
+
+/** @param {(response: Response) => Promise<string | null>} [refusalOf] reads a refusal hidden inside a 2xx answer */
+async function postWithRetry(fetchImpl, url, init, label, retryDelayMs, refusalOf = null) {
   let lastError;
   for (let attempt = 1; attempt <= HTTP_ATTEMPTS; attempt += 1) {
     let waitMs = retryDelayMs;
     try {
       const response = await fetchImpl(url, { ...init, method: 'POST', signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) });
-      if (response.ok) return;
+      if (response.ok) {
+        const refusal = refusalOf ? await refusalOf(response) : null;
+        if (refusal === null) return;
+        lastError = new Error(`${label} isteği reddetti: ${refusal}`);
+        break;
+      }
       const detail = await readErrorDetail(response);
       lastError = new Error(`${label} HTTP ${response.status}${detail.description ? `: ${detail.description}` : ''}`);
       if (!isRetryableStatus(response.status)) break;
@@ -85,7 +101,7 @@ function postToTelegram({ telegram, event, fetchImpl, retryDelayMs }) {
     ...(event.url ? { reply_markup: { inline_keyboard: [[{ text: "Zara'da aç", url: event.url }]] } } : {}),
   };
   const url = `${TELEGRAM_API}/bot${telegram.token}/sendMessage`;
-  return postWithRetry(fetchImpl, url, { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, 'Telegram', retryDelayMs);
+  return postWithRetry(fetchImpl, url, { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, 'Telegram', retryDelayMs, telegramRefusal);
 }
 
 function postToPushover({ pushover, event, fetchImpl, retryDelayMs }) {
@@ -119,9 +135,11 @@ function showWindowsToast(event) {
   return runLocalCommand('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', TOAST_SCRIPT], env);
 }
 
+const isZaraUrl = (url) => typeof url === 'string' && url.startsWith(ZARA_URL_PREFIX);
+
 /** Opens the product page in the shopper's own default browser (no automation involved). */
 function openInDefaultBrowser(url) {
-  if (!url.startsWith(ZARA_URL_PREFIX)) return Promise.reject(new Error(`Zara adresi değil, açılmadı: ${url}`));
+  if (!isZaraUrl(url)) return Promise.reject(new Error(`Zara adresi değil, açılmadı: ${url}`));
   return runLocalCommand('rundll32.exe', ['url.dll,FileProtocolHandler', url], process.env);
 }
 
@@ -168,7 +186,9 @@ export function createNotifier({
     return channels;
   }
 
-  async function send(event, { remoteOnly = false } = {}) {
+  async function send(rawEvent, { remoteOnly = false } = {}) {
+    // Every link a channel shows (button, click target, browser tab) must lead to Zara and nowhere else.
+    const event = { ...rawEvent, url: isZaraUrl(rawEvent.url) ? rawEvent.url : null };
     const skipLocal = remoteOnly && hasRemoteChannel; // without a remote channel the local ones are all there is
     const channels = [...remoteChannelsFor(event), ...(skipLocal ? [] : localChannelsFor(event))];
     const results = await Promise.allSettled(channels.map((channel) => channel.run()));

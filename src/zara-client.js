@@ -43,6 +43,8 @@ function isTransientStatus(status) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const isObject = (value) => value !== null && typeof value === 'object';
+
 export function createZaraClient({
   store,
   fetchImpl = fetch,
@@ -84,7 +86,12 @@ export function createZaraClient({
     let url = `https://${ZARA_HOST}/${store.country}/${store.lang}/${slug}-p${seoId}.html?ajax=true`;
     for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop += 1) {
       const { status, json } = await request(url);
-      if (GONE_STATUSES.has(status)) return { listed: false, json: null };
+      if (GONE_STATUSES.has(status)) {
+        // Zara's own "removed" answer is a JSON page. A bot-protection or error page with the same
+        // status is not proof that the product is gone, and must not be read as a delisting.
+        if (!isObject(json)) throw new ZaraHttpError(`Ürün sayfası HTTP ${status} döndü ama yanıt Zara'nın değil (engelleme sayfası olabilir)`, status);
+        return { listed: false, json: null };
+      }
       if (status === AJAX_REDIRECT_STATUS && json?.location) {
         url = json.location;
         continue;
@@ -103,7 +110,7 @@ export function createZaraClient({
     const url = `https://${ZARA_HOST}/api/storefront/2/stores/${store.id}/grids/search?${params}`;
     const { status, json } = await request(url);
     if (status !== 200) throw new ZaraHttpError(`Arama HTTP ${status} döndü`, status);
-    if (!json || typeof json.components !== 'object') {
+    if (!isObject(json) || !isObject(json.components)) {
       throw new ZaraHttpError('Arama yanıtı beklenen biçimde değil (components alanı yok)', status);
     }
     return json;

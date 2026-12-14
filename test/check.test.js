@@ -137,16 +137,177 @@ test('reports an error instead of "delisted" when the listed page cannot be pars
   assert.equal(result.nextState.watches.hedef.listed, true);
 });
 
-test('ignores a page that answers with a different product', async () => {
+test('reports a page that answers with a different product instead of reading it as "not listed"', async () => {
   const { zara, client } = createScriptedZara();
   const { sent, notifier } = createRecordingNotifier();
   const other = structuredClone(fixture('page-listed.json'));
   other.product.seo.seoProductId = '09999999';
   zara.page = jsonResponse(200, other);
 
-  await cycle({ client, notifier }, { watches: { hedef: { listed: false, offers: {} } }, health: { lastHeartbeatAt: START } }, 0);
+  const result = await cycle({ client, notifier }, { watches: { hedef: { listed: false, offers: {} } }, health: { lastHeartbeatAt: START } }, 0);
 
   assert.deepEqual(sent, []);
+  assert.match(result.errors[0], /başka bir ürünü gösteriyor/);
+  assert.equal(result.uncheckedWatches, 1, 'the watch counts as not checked, so no proof of life is sent');
+});
+
+test('a product id that Zara starts sending as a number still finds the product', async () => {
+  const { zara, client } = createScriptedZara();
+  const { sent, notifier } = createRecordingNotifier();
+  const page = pageAtPrice(59000);
+  page.product.seo.seoProductId = 1255732;
+  zara.page = jsonResponse(200, page);
+
+  await cycle({ client, notifier }, { watches: { hedef: { listed: false, offers: {} } }, health: { lastHeartbeatAt: START } }, 0);
+
+  assert.deepEqual(typesOf(sent), ['LISTED', 'TARGET_HIT']);
+});
+
+test('a block page served with status 410 is an error, never a delisting', async () => {
+  const { zara, client } = createScriptedZara();
+  const { sent, notifier } = createRecordingNotifier();
+  zara.page = jsonResponse(410, '<html>Access Denied</html>');
+  const previous = { watches: { hedef: { listed: true, offers: {} } }, health: { lastHeartbeatAt: START } };
+
+  const result = await cycle({ client, notifier }, previous, 0);
+
+  assert.deepEqual(sent, [], 'no false "delisted" message');
+  assert.equal(result.nextState.watches.hedef.listed, true);
+  assert.equal(result.uncheckedWatches, 1);
+});
+
+/** A product page of the fixture product in the given colours, each at its own price (kuruş) and stock. */
+function pageWithColours(colours) {
+  const page = structuredClone(fixture('page-listed.json'));
+  const template = page.product.detail.colors[0];
+  page.product.detail.colors = colours.map(({ id, name, kurus, availability }) => ({
+    ...structuredClone(template),
+    id,
+    name,
+    price: kurus,
+    oldPrice: 629000,
+    sizes: template.sizes.map((size) => ({ ...size, price: kurus, ...(availability ? { availability } : {}) })),
+  }));
+  return page;
+}
+
+const TARGET_800 = validateConfig({ ...BASE_CONFIG, watches: [{ ...BASE_CONFIG.watches[0], colorIds: ['700'], targetPrice: 800 }] });
+
+test('a sale anywhere at or below the target raises the alarm: 620 TL, 799 TL and exactly 800 TL', async () => {
+  for (const kurus of [62000, 79900, 80000]) {
+    const { zara, client } = createScriptedZara(TARGET_800);
+    const { sent, notifier } = createRecordingNotifier();
+    zara.page = jsonResponse(200, pageWithColours([{ id: '700', name: 'Kahverengi', kurus }]));
+
+    await cycle({ client, notifier }, { watches: { hedef: { listed: true, offers: {} } }, health: { lastHeartbeatAt: START } }, 0, TARGET_800);
+
+    assert.deepEqual(typesOf(sent), ['TARGET_HIT'], `${kurus / 100} TL`);
+    assert.equal(sent[0].priority, 5);
+  }
+});
+
+test('a price cut that stays above the target is still reported, and the relisting rings whatever the price', async () => {
+  const { zara, client } = createScriptedZara(TARGET_800);
+  const { sent, notifier } = createRecordingNotifier();
+  const context = { client, notifier };
+
+  zara.page = jsonResponse(200, pageWithColours([{ id: '700', name: 'Kahverengi', kurus: 369000 }]));
+  const relisted = await cycle(context, { watches: { hedef: { listed: false, offers: {} } }, health: { lastHeartbeatAt: START } }, 0, TARGET_800);
+  zara.page = jsonResponse(200, pageWithColours([{ id: '700', name: 'Kahverengi', kurus: 82000 }]));
+  await cycle(context, relisted.nextState, 1, TARGET_800);
+
+  assert.deepEqual(typesOf(sent), ['LISTED', 'PRICE_DROP']);
+  assert.equal(sent[0].priority, 5, 'the relisting itself is the loud alarm');
+  assert.match(sent[1].title, /3\.690 TL -> 820 TL/);
+});
+
+test('the wanted colour renamed by Zara is still recognised by its colour code', async () => {
+  const { zara, client } = createScriptedZara(TARGET_800);
+  const { sent, notifier } = createRecordingNotifier();
+  zara.page = jsonResponse(200, pageWithColours([{ id: '700', name: 'Espresso', kurus: 59000 }]));
+
+  await cycle({ client, notifier }, { watches: { hedef: { listed: false, offers: {} } }, health: { lastHeartbeatAt: START } }, 0, TARGET_800);
+
+  assert.deepEqual(typesOf(sent), ['LISTED', 'TARGET_HIT']);
+  assert.ok(sent.every((event) => event.priority === 5));
+});
+
+test('another colour never rings the relisting alarm, but a sale on it is still reported once', async () => {
+  const { zara, client } = createScriptedZara(TARGET_800);
+  const { sent, notifier } = createRecordingNotifier();
+  const context = { client, notifier };
+  const start = { watches: { hedef: { listed: false, offers: {} } }, health: { lastHeartbeatAt: START } };
+
+  zara.page = jsonResponse(200, pageWithColours([{ id: '800', name: 'Siyah', kurus: 369000 }]));
+  const black = await cycle(context, start, 0, TARGET_800);
+  assert.deepEqual(typesOf(sent), ['OTHER_COLOUR'], 'one calm note, no LISTED alarm');
+  assert.equal(sent[0].priority, 3);
+  assert.equal(black.nextState.watches.hedef.listed, false);
+  assert.equal(black.hasListedProduct, false);
+
+  zara.page = jsonResponse(200, pageWithColours([{ id: '800', name: 'Siyah', kurus: 59000 }]));
+  let state = (await cycle(context, black.nextState, 1, TARGET_800)).nextState;
+  for (let minute = 31; minute <= 400; minute += 30) state = (await cycle(context, state, minute, TARGET_800)).nextState;
+  const hits = sent.filter((event) => event.type === 'TARGET_HIT');
+  assert.equal(hits.length, 1, 'another colour gets one alert, no reminder series');
+  assert.equal(hits[0].priority, 4);
+  assert.match(hits[0].title, /BAŞKA RENK/);
+});
+
+test('the wanted colour appearing next to an already listed other colour rings the relisting alarm', async () => {
+  const { zara, client } = createScriptedZara(TARGET_800);
+  const { sent, notifier } = createRecordingNotifier();
+  const context = { client, notifier };
+
+  zara.page = jsonResponse(200, pageWithColours([{ id: '800', name: 'Siyah', kurus: 369000 }]));
+  const black = await cycle(context, { watches: { hedef: { listed: false, offers: {} } }, health: { lastHeartbeatAt: START } }, 0, TARGET_800);
+  zara.page = jsonResponse(200, pageWithColours([{ id: '800', name: 'Siyah', kurus: 369000 }, { id: '700', name: 'Kahverengi', kurus: 369000 }]));
+  await cycle(context, black.nextState, 1, TARGET_800);
+
+  assert.deepEqual(typesOf(sent), ['OTHER_COLOUR', 'LISTED']);
+  assert.equal(sent[1].priority, 5);
+});
+
+test('when the search card and the product page disagree on stock, a size either one can sell counts', async () => {
+  const { zara, client } = createScriptedZara(TARGET_800);
+  const { sent, notifier } = createRecordingNotifier();
+  // The page (maybe cached) says sold out; the fresh search card says L and XL can be bought, at 590 TL.
+  zara.page = jsonResponse(200, pageWithColours([{ id: '700', name: 'Kahverengi', kurus: 59000, availability: 'out_of_stock' }]));
+  const search = structuredClone(fixture('search-ref.json'));
+  for (const component of Object.values(search.components)) component.pricing.price.current.value = 59000;
+  zara.search = jsonResponse(200, search);
+
+  await cycle({ client, notifier }, { watches: { hedef: { listed: true, offers: {} } }, health: { lastHeartbeatAt: START } }, 0, TARGET_800);
+
+  assert.deepEqual(typesOf(sent), ['TARGET_HIT']);
+  assert.match(sent[0].message, /Alınabilir beden: M, L, XL/);
+});
+
+test('a search page that fails after the first one keeps what the first page showed', async () => {
+  const config = validateConfig({
+    ...BASE_CONFIG,
+    watches: [{ id: 'benzer', type: 'search', label: 'Benzer', queries: ['kaban'], targetPrice: 2000, nameIncludesAll: ['kemerli'] }],
+  });
+  const { zara, client } = createScriptedZara(config);
+  const { sent, notifier } = createRecordingNotifier();
+  const firstPage = { ...fixture('search-mixed.json'), context: { gridPaginationInfo: { hasNextPage: true, token: 'SAYFA2' } } };
+  zara.search = (params) => (params.get('token') === 'SAYFA2' ? jsonResponse(403, 'blocked') : jsonResponse(200, firstPage));
+
+  const result = await cycle({ client, notifier }, { watches: {}, health: { lastHeartbeatAt: START } }, 0, config);
+
+  assert.ok(typesOf(sent).includes('TARGET_HIT'), 'the 1.690 TL coat on page 1 still raises the alert');
+  assert.match(result.errors[0], /2\. sayfa alınamadı/);
+  assert.equal(result.uncheckedWatches, 0, 'the watch was checked, only partly');
+});
+
+test('a watch entry saved as null starts that watch afresh instead of crashing', async () => {
+  const { zara, client } = createScriptedZara();
+  const { notifier } = createRecordingNotifier();
+  zara.page = jsonResponse(200, pageAtPrice(59000));
+
+  const result = await cycle({ client, notifier }, { watches: { hedef: null }, health: null }, 0);
+
+  assert.equal(result.nextState.watches.hedef.listed, true);
 });
 
 test('retries a lost alert on the next cycle, phone channels only', async () => {
@@ -245,14 +406,32 @@ test('follows the search pages so matches beyond the first page are seen', async
   assert.ok(typesOf(sent).includes('TARGET_HIT'), 'the 1.690 TL coat on page 2 raises the alert');
 });
 
-test('judges a run: lost alerts or a long outage are red, a passing hiccup stays green', async () => {
+test('judges a run: only lost alerts or a lost state turn it red; proof of life only after a real check', async () => {
   const { judgeRun } = await import('../src/check.js');
-  const run = ({ failures = 0, undelivered = [], errors = [] }) => ({ nextState: { health: { consecutiveFailures: failures } }, undelivered, errors });
-  const judge = (input, saveFailed = false) => judgeRun(run(input), { saveFailed, failureThreshold: 6 });
+  const run = ({ failures = 0, undelivered = [], errors = [], unchecked = 0 }) => ({
+    nextState: { health: { consecutiveFailures: failures } },
+    undelivered,
+    errors,
+    uncheckedWatches: unchecked,
+  });
+  const judge = (input, saveFailed = false) => judgeRun(run(input), { saveFailed, failureThreshold: 3 });
 
-  assert.deepEqual(judge({}), { broken: false, degraded: false, ping: 'success' });
-  assert.deepEqual(judge({ failures: 1, errors: ['HTTP 503'] }), { broken: false, degraded: true, ping: 'success' });
-  assert.deepEqual(judge({ failures: 6, errors: ['HTTP 403'] }), { broken: true, degraded: false, ping: 'skip' });
-  assert.deepEqual(judge({ undelivered: [{ type: 'TARGET_HIT' }] }), { broken: true, degraded: false, ping: 'fail' });
-  assert.deepEqual(judge({}, true), { broken: true, degraded: false, ping: 'fail' });
+  assert.deepEqual(judge({}), { broken: false, down: false, degraded: false, ping: 'success' });
+  assert.deepEqual(judge({ errors: ['page 403'] }), { broken: false, down: false, degraded: true, ping: 'success' }, 'one source down, watch still checked');
+  assert.deepEqual(judge({ failures: 1, errors: ['HTTP 503'], unchecked: 1 }), { broken: false, down: false, degraded: true, ping: 'skip' }, 'a blind run is no proof of life');
+  assert.deepEqual(judge({ failures: 3, errors: ['HTTP 403'], unchecked: 2 }), { broken: false, down: true, degraded: true, ping: 'skip' }, 'an outage stays green: Telegram and the switch report it');
+  assert.deepEqual(judge({ undelivered: [{ type: 'TARGET_HIT' }] }), { broken: true, down: false, degraded: false, ping: 'fail' });
+  assert.deepEqual(judge({}, true), { broken: true, down: false, degraded: false, ping: 'fail' });
+});
+
+test('a run where Zara could not be checked at all reports the watch as unchecked', async () => {
+  const { zara, client } = createScriptedZara();
+  const { notifier } = createRecordingNotifier();
+  zara.page = jsonResponse(503, 'unavailable');
+  zara.search = jsonResponse(503, 'unavailable');
+
+  const result = await cycle({ client, notifier }, { watches: {}, health: { lastHeartbeatAt: START } }, 0);
+
+  assert.equal(result.uncheckedWatches, 1);
+  assert.equal(result.nextState.health.consecutiveFailures, 1);
 });
