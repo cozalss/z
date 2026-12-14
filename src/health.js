@@ -40,13 +40,17 @@ function gapEvent(gapMinutes) {
   };
 }
 
+/**
+ * The very first heartbeat also means the saved state was empty: a fresh install, or a lost state
+ * (a cache miss on the server). It is sent with sound so a reset never goes unnoticed.
+ */
 function heartbeatEvent(isFirst, summaryLines) {
   return {
     type: 'HEARTBEAT',
-    priority: PRIORITY.LOW,
+    priority: isFirst ? PRIORITY.NORMAL : PRIORITY.LOW,
     tags: ['green_heart'],
     title: isFirst ? 'Zara takip sistemi kuruldu ve çalışıyor' : 'Zara takip çalışıyor (günlük durum)',
-    message: summaryLines.join('\n'),
+    message: isFirst ? `Kayıt sıfırdan başladı (ilk kurulum ya da kayıt kaybı).\n${summaryLines.join('\n')}` : summaryLines.join('\n'),
     url: null,
   };
 }

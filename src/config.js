@@ -78,8 +78,9 @@ function validateNotify(notify = {}) {
   }
   const telegram = notify.telegram ?? { enabled: false };
   if (telegram.enabled) {
-    if (!TELEGRAM_TOKEN_PATTERN.test(telegram.token ?? '')) fail('notify.telegram.token BotFather biçiminde olmalı (123456:ABC...)');
-    if (!/^-?\d+$/.test(String(telegram.chatId ?? ''))) fail('notify.telegram.chatId sayı olmalı');
+    const source = telegram.source ?? 'config.local.json';
+    if (!TELEGRAM_TOKEN_PATTERN.test(telegram.token ?? '')) fail(`notify.telegram.token BotFather biçiminde olmalı (123456:ABC...), kaynak: ${source}`);
+    if (!/^-?\d+$/.test(String(telegram.chatId ?? ''))) fail(`notify.telegram.chatId sayı olmalı, kaynak: ${source}`);
   }
   const pushover = notify.pushover ?? { enabled: false };
   if (pushover.enabled) {
@@ -160,10 +161,14 @@ export function mergeSecrets(raw, local, env) {
   for (const [channel, settings] of Object.entries(local?.notify ?? {})) {
     notify[channel] = typeof settings === 'object' && settings !== null ? { ...notify[channel], ...settings } : settings;
   }
-  if (env.ZARA_TELEGRAM_TOKEN && env.ZARA_TELEGRAM_CHAT_ID) {
-    notify.telegram = { enabled: true, token: env.ZARA_TELEGRAM_TOKEN, chatId: env.ZARA_TELEGRAM_CHAT_ID };
+  // Secrets pasted into a web form often carry a stray space or newline.
+  const envToken = env.ZARA_TELEGRAM_TOKEN?.trim();
+  const envChatId = env.ZARA_TELEGRAM_CHAT_ID?.trim();
+  if (envToken && envChatId) {
+    notify.telegram = { enabled: true, token: envToken, chatId: envChatId, source: 'ZARA_TELEGRAM_TOKEN / ZARA_TELEGRAM_CHAT_ID ortam değişkenleri' };
   }
-  return { ...raw, notify, healthcheckUrl: env.ZARA_HEALTHCHECK_URL || local?.healthcheckUrl || raw.healthcheckUrl };
+  const healthcheckUrl = env.ZARA_HEALTHCHECK_URL?.trim() || local?.healthcheckUrl || raw.healthcheckUrl;
+  return { ...raw, notify, healthcheckUrl };
 }
 
 export function localConfigPath(configPath) {

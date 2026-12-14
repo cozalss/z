@@ -14,6 +14,8 @@ test('sends a first heartbeat on the very first healthy run', () => {
 
   assert.deepEqual(types(result), ['HEARTBEAT']);
   assert.match(result.events[0].title, /kuruldu/);
+  assert.equal(result.events[0].priority, 3, 'a reset state is announced with sound');
+  assert.match(result.events[0].message, /sıfırdan/);
   assert.equal(result.next.lastHeartbeatAt, NOW);
 });
 

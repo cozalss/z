@@ -78,3 +78,31 @@ test('fails when the search response is not the expected JSON', async () => {
 
   await assert.rejects(client.searchGrid({ query: 'kaban' }), /beklenen biçimde değil/);
 });
+
+test('retries once on a transient server error and succeeds', async () => {
+  const fetchImpl = async (_url, _options) => (calls.push(1) === 1 ? jsonResponse(503, 'busy') : jsonResponse(200, fixture('search-ref.json')));
+  const calls = [];
+  const client = createZaraClient({ store: STORE, fetchImpl, retryDelayMs: 0 });
+
+  const grid = await client.searchGrid({ query: '1255/732' });
+
+  assert.equal(calls.length, 2);
+  assert.equal(Object.keys(grid.components).length, 1);
+});
+
+test('retries once on a network error, then gives up', async () => {
+  let calls = 0;
+  const client = createZaraClient({ store: STORE, fetchImpl: async () => { calls += 1; throw new Error('fetch failed'); }, retryDelayMs: 0 });
+
+  await assert.rejects(client.searchGrid({ query: 'kaban' }), /fetch failed/);
+  assert.equal(calls, 2);
+});
+
+test('does not retry a block (403) or a removed product (410)', async () => {
+  for (const status of [403, 410]) {
+    let calls = 0;
+    const client = createZaraClient({ store: STORE, fetchImpl: async () => { calls += 1; return jsonResponse(status, {}); }, retryDelayMs: 0 });
+    await client.fetchProductPage(PRODUCT).catch(() => {});
+    assert.equal(calls, 1, `HTTP ${status}`);
+  }
+});

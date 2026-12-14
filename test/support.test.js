@@ -152,6 +152,7 @@ test('a toast on the PC does not count as delivered when the phone push failed',
     notify: notifySettings({ windowsToast: true }),
     logger: silentLogger,
     platform: 'win32',
+    retryDelayMs: 0,
     fetchImpl: async () => { throw new Error('ağ yok'); },
     showToast: async (event) => { toasts.push(event.title); },
   });
@@ -198,6 +199,7 @@ test('reports failure when every channel fails, and skips the toast for low-prio
     notify: notifySettings({ windowsToast: true }),
     logger: silentLogger,
     platform: 'win32',
+    retryDelayMs: 0,
     fetchImpl: async () => ({ ok: false, status: 500 }),
     showToast: async (event) => { toasts.push(event.title); },
   });
@@ -288,4 +290,55 @@ test('takes secrets from config.local.json and lets environment variables win', 
   assert.equal(fromEnv.notify.telegram.chatId, '2');
   assert.equal(fromEnv.notify.telegram.token, env.ZARA_TELEGRAM_TOKEN);
   assert.equal(none.notify.telegram.enabled, false, 'a token without a chat id must not half-enable Telegram');
+});
+
+test('does not retry a rejected Telegram message and keeps Telegram\'s reason', async () => {
+  let calls = 0;
+  const notifier = createNotifier({
+    notify: notifySettings({ ntfy: { enabled: false }, telegram: { enabled: true, token: '123456:abc', chatId: '42' } }),
+    logger: silentLogger,
+    retryDelayMs: 0,
+    fetchImpl: async () => { calls += 1; return { ok: false, status: 403, text: async () => '{"ok":false,"description":"Forbidden: bot was blocked by the user"}' }; },
+  });
+  const errors = [];
+  const logging = createNotifier({
+    notify: notifySettings({ ntfy: { enabled: false }, telegram: { enabled: true, token: '123456:abc', chatId: '42' } }),
+    logger: { ...silentLogger, error: async (message) => { errors.push(message); } },
+    retryDelayMs: 0,
+    fetchImpl: async () => ({ ok: false, status: 403, text: async () => '{"description":"Forbidden: bot was blocked by the user"}' }),
+  });
+
+  assert.deepEqual(await notifier.send(EVENT), { delivered: false, failed: ['telegram'] });
+  assert.equal(calls, 1);
+  await logging.send(EVENT);
+  assert.match(errors[0], /bot was blocked by the user/);
+  assert.doesNotMatch(errors[0], /123456:abc/, 'the token never appears in a log line');
+});
+
+test('retries Telegram after a rate limit or a server error', async () => {
+  const answers = [
+    { ok: false, status: 429, text: async () => '{"ok":false,"parameters":{"retry_after":0}}' },
+    { ok: false, status: 502, text: async () => 'Bad Gateway' },
+    { ok: true, status: 200 },
+  ];
+  const notifier = createNotifier({
+    notify: notifySettings({ ntfy: { enabled: false }, telegram: { enabled: true, token: '123456:abc', chatId: '42' } }),
+    logger: silentLogger,
+    retryDelayMs: 0,
+    fetchImpl: async () => answers.shift(),
+  });
+
+  assert.equal((await notifier.send(EVENT)).delivered, true);
+  assert.equal(answers.length, 0);
+});
+
+test('trims pasted secrets and names their source when they are invalid', async () => {
+  const { mergeSecrets } = await import('../src/config.js');
+  const env = { ZARA_TELEGRAM_TOKEN: ` 222222:${'b'.repeat(35)}\n`, ZARA_TELEGRAM_CHAT_ID: ' 2 ' };
+
+  const config = validateConfig(mergeSecrets(VALID, null, env));
+
+  assert.equal(config.notify.telegram.token, `222222:${'b'.repeat(35)}`);
+  assert.equal(config.notify.telegram.chatId, '2');
+  assert.throws(() => validateConfig(mergeSecrets(VALID, null, { ...env, ZARA_TELEGRAM_TOKEN: 'bozuk' })), /kaynak: ZARA_TELEGRAM_TOKEN/);
 });

@@ -1,7 +1,7 @@
 // One full check cycle: fetch every watch, decide, notify, and return the state to persist.
 
 import { collectOffers } from './collect.js';
-import { PRIORITY, evaluateWatch, matchesWatch } from './evaluate.js';
+import { evaluateWatch, matchesWatch } from './evaluate.js';
 import { evaluateHealth } from './health.js';
 import { formatTl } from './text.js';
 
@@ -49,19 +49,35 @@ async function checkWatch({ watch, previous, config, client, notifier, logger, n
 
   // A retry of a lost push must not pop the toast and open the browser tab all over again.
   const undelivered = await deliver(events, notifier, { dryRun, remoteOnly: previous?.retryRemoteOnly === true });
-  const lostImportant = undelivered.some((event) => event.priority >= PRIORITY.HIGH);
   const errors = collected.warnings.map((warning) => `${watch.label}: ${warning}`);
-  if (lostImportant) errors.push(`${watch.label}: önemli bildirim telefona gönderilemedi, tekrar denenecek`);
 
   return {
     watch,
-    // Keeping the previous state makes the next cycle raise (and so retry) the same alert.
-    state: lostImportant ? { ...previous, retryRemoteOnly: true } : next,
+    state: rollBackLost(next, previous, undelivered),
     events,
+    undelivered,
     errors,
     summary: summarize(watch, collected.offers),
     hasListedProduct: watch.type === 'product' && next.listed,
   };
+}
+
+/**
+ * Puts back only the parts of the state whose alert did not reach the phone, so the next cycle raises
+ * exactly those alerts again, and alerts that did arrive are not repeated.
+ */
+function rollBackLost(next, previous = {}, undelivered) {
+  if (undelivered.length === 0) return next;
+  const offers = { ...next.offers };
+  let { listed } = next;
+  for (const event of undelivered) {
+    if (event.offerKey !== undefined) {
+      if (previous.offers?.[event.offerKey] === undefined) delete offers[event.offerKey];
+      else offers[event.offerKey] = previous.offers[event.offerKey];
+    }
+    if (event.type === 'LISTED' || event.type === 'DELISTED') listed = previous.listed;
+  }
+  return { ...next, listed, offers, retryRemoteOnly: true };
 }
 
 /** A health alert that could not be delivered must fire again next cycle, not wait for the next repeat. */
@@ -77,7 +93,7 @@ function healthStateAfterDelivery(health, undelivered, previousHealth, failureTh
 }
 
 /**
- * @returns {Promise<{ nextState: object, events: object[], errors: string[], hasListedProduct: boolean }>}
+ * @returns {Promise<{ nextState: object, events: object[], errors: string[], undelivered: object[], hasListedProduct: boolean }>}
  */
 export async function runCheck({ config, state, client, notifier, logger, now, dryRun = false }) {
   const results = await Promise.all(
@@ -100,6 +116,8 @@ export async function runCheck({ config, state, client, notifier, logger, now, d
     summaryLines: results.map((result) => result.summary),
   });
   const undeliveredHealth = await deliver(health.events, notifier, { dryRun });
+  const undelivered = [...results.flatMap((result) => result.undelivered ?? []), ...undeliveredHealth];
+  for (const event of undelivered) await logger.error(`Bildirim telefona ulaşmadı, sonraki kontrolde tekrar denenecek: ${event.title}`);
 
   const nextState = {
     watches: Object.fromEntries(results.filter((result) => result.state !== undefined).map((result) => [result.watch.id, result.state])),
@@ -111,6 +129,23 @@ export async function runCheck({ config, state, client, notifier, logger, now, d
     nextState,
     events: [...results.flatMap((result) => result.events), ...health.events],
     errors,
+    undelivered,
     hasListedProduct: results.some((result) => result.hasListedProduct === true),
+  };
+}
+
+/**
+ * Sorts a finished run into what the owner must hear about.
+ * - broken: alerts did not reach the phone, or the state could not be kept, or Zara has failed long enough to alert
+ * - degraded: some request failed, the next run retries (no alarm, no red run)
+ */
+export function judgeRun(result, { saveFailed, failureThreshold }) {
+  const down = (result.nextState.health.consecutiveFailures ?? 0) >= failureThreshold;
+  const lostAlerts = result.undelivered.length > 0;
+  const broken = lostAlerts || saveFailed || down;
+  return {
+    broken,
+    degraded: !broken && result.errors.length > 0,
+    ping: lostAlerts || saveFailed ? 'fail' : down ? 'skip' : 'success',
   };
 }

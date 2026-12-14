@@ -38,7 +38,7 @@ function createScriptedZara(config = CONFIG) {
     zara.searchCalls.push(new URL(url).searchParams);
     return typeof zara.search === 'function' ? zara.search(new URL(url).searchParams) : zara.search;
   };
-  return { zara, client: createZaraClient({ store: config.store, fetchImpl }) };
+  return { zara, client: createZaraClient({ store: config.store, fetchImpl, retryDelayMs: 0 }) };
 }
 
 /** Records every send; `failingTypes` lists event types whose delivery fails. */
@@ -86,14 +86,15 @@ test('stays quiet while gone, then alerts on relisting and on reaching the targe
   assert.equal(sent.length, 3, 'no duplicate alert one minute later');
 });
 
-test('a lost state does not announce an already listed product, but still raises the target alert', async () => {
+test('a lost state reports an already listed product calmly, and still raises the target alert', async () => {
   const { zara, client } = createScriptedZara();
   const { sent, notifier } = createRecordingNotifier();
   zara.page = jsonResponse(200, pageAtPrice(59000));
 
   await cycle({ client, notifier }, { watches: {}, health: { lastHeartbeatAt: START } }, 0);
 
-  assert.deepEqual(typesOf(sent), ['TARGET_HIT']);
+  assert.deepEqual(typesOf(sent), ['LISTED', 'TARGET_HIT']);
+  assert.equal(sent[0].priority, 3, 'first sight is not announced as a relisting alarm');
 });
 
 test('detects the relisting through search alone when the product page is blocked', async () => {
@@ -156,7 +157,8 @@ test('retries a lost alert on the next cycle, phone channels only', async () => 
   const failed = await cycle({ client, ...createRecordingNotifier({ failing: true }) }, previous, 0);
   assert.equal(failed.nextState.watches.hedef.retryRemoteOnly, true);
   assert.equal(failed.nextState.watches.hedef.listed, true);
-  assert.equal(failed.errors.length, 1);
+  assert.deepEqual(failed.errors, [], 'Zara itself was fine');
+  assert.deepEqual(failed.undelivered.map((event) => event.type), ['TARGET_HIT']);
 
   const working = createRecordingNotifier();
   const retried = await cycle({ client, notifier: working.notifier }, failed.nextState, 1);
@@ -176,7 +178,7 @@ test('retries when only one of two alerts in a cycle was lost', async () => {
   await cycle({ client, notifier: working.notifier }, first.nextState, 1);
 
   assert.deepEqual(typesOf(flaky.sent), ['LISTED', 'TARGET_HIT']);
-  assert.ok(typesOf(working.sent).includes('TARGET_HIT'));
+  assert.deepEqual(typesOf(working.sent), ['TARGET_HIT'], 'only the lost alert is sent again');
 });
 
 test('alerts that the monitor is blind after repeated failures and announces recovery', async () => {
@@ -241,4 +243,16 @@ test('follows the search pages so matches beyond the first page are seen', async
 
   assert.deepEqual(zara.searchCalls.map((params) => params.get('token')), [null, 'SAYFA2']);
   assert.ok(typesOf(sent).includes('TARGET_HIT'), 'the 1.690 TL coat on page 2 raises the alert');
+});
+
+test('judges a run: lost alerts or a long outage are red, a passing hiccup stays green', async () => {
+  const { judgeRun } = await import('../src/check.js');
+  const run = ({ failures = 0, undelivered = [], errors = [] }) => ({ nextState: { health: { consecutiveFailures: failures } }, undelivered, errors });
+  const judge = (input, saveFailed = false) => judgeRun(run(input), { saveFailed, failureThreshold: 6 });
+
+  assert.deepEqual(judge({}), { broken: false, degraded: false, ping: 'success' });
+  assert.deepEqual(judge({ failures: 1, errors: ['HTTP 503'] }), { broken: false, degraded: true, ping: 'success' });
+  assert.deepEqual(judge({ failures: 6, errors: ['HTTP 403'] }), { broken: true, degraded: false, ping: 'skip' });
+  assert.deepEqual(judge({ undelivered: [{ type: 'TARGET_HIT' }] }), { broken: true, degraded: false, ping: 'fail' });
+  assert.deepEqual(judge({}, true), { broken: true, degraded: false, ping: 'fail' });
 });

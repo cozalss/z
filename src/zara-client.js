@@ -5,6 +5,8 @@ const DEFAULT_TIMEOUT_MS = 20_000;
 const MAX_REDIRECT_HOPS = 3;
 const AJAX_REDIRECT_STATUS = 278; // Zara answers ajax requests with 278 + { location } instead of 30x
 const GONE_STATUSES = new Set([404, 410]);
+const REQUEST_ATTEMPTS = 2;
+const RETRY_DELAY_MS = 1_500;
 // Zara's CDN rejects requests without a browser-like User-Agent (403).
 const DEFAULT_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -34,8 +36,34 @@ async function readJson(response) {
   }
 }
 
-export function createZaraClient({ store, fetchImpl = fetch, timeoutMs = DEFAULT_TIMEOUT_MS, userAgent = DEFAULT_USER_AGENT }) {
+/** A rate limit or a server hiccup is often gone a moment later; a 403 block or a 410 is not. */
+function isTransientStatus(status) {
+  return status === 429 || status >= 500;
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export function createZaraClient({
+  store,
+  fetchImpl = fetch,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+  userAgent = DEFAULT_USER_AGENT,
+  retryDelayMs = RETRY_DELAY_MS,
+}) {
+  /** One request, retried once on a network error, a timeout, 429 or 5xx. */
   async function request(url) {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        const result = await requestOnce(url);
+        if (!isTransientStatus(result.status) || attempt >= REQUEST_ATTEMPTS) return result;
+      } catch (error) {
+        if (error instanceof ZaraHttpError || attempt >= REQUEST_ATTEMPTS) throw error;
+      }
+      await sleep(retryDelayMs);
+    }
+  }
+
+  async function requestOnce(url) {
     const response = await fetchImpl(assertZaraUrl(url), {
       headers: {
         'User-Agent': userAgent,

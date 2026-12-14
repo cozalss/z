@@ -1,9 +1,10 @@
 name: Takip
 
+# The real clock is an external scheduler (cron-job.org) calling workflow_dispatch every few minutes:
+# GitHub's own schedule has been firing only a few times a day since mid-2026, so it is only a backup.
 on:
   schedule:
-    # Every 5 minutes (GitHub's minimum), offset from :00 where the scheduler queue is busiest.
-    - cron: '2-59/5 * * * *'
+    - cron: '17,47 * * * *'
   workflow_dispatch:
     inputs:
       dry_run:
@@ -22,9 +23,11 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false # the check needs no git credentials
 
       - uses: actions/setup-node@v7
         with:
@@ -43,6 +46,7 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
           ZARA_TELEGRAM_TOKEN: ${{ secrets.ZARA_TELEGRAM_TOKEN }}
           ZARA_TELEGRAM_CHAT_ID: ${{ secrets.ZARA_TELEGRAM_CHAT_ID }}
+          ZARA_HEALTHCHECK_URL: ${{ secrets.ZARA_HEALTHCHECK_URL }}
         run: |
           node --version
           if [ "$DRY_RUN" = "true" ]; then
@@ -66,6 +70,7 @@ jobs:
       # Re-enabling the workflow through the API resets that timer.
       - name: Keep the schedule alive
         if: always()
+        continue-on-error: true # a hiccup here must not turn a good check red
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh api --method PUT "repos/${{ github.repository }}/actions/workflows/takip.yml/enable"

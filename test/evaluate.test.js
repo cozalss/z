@@ -187,9 +187,9 @@ test('does not re-send the target alert after a short absence from the results',
 test('alerts afresh when an offer returns at the target price after a long absence', () => {
   const watch = { ...PRODUCT_WATCH, id: 'benzer', type: 'search', ref: undefined };
   let state = run([atTarget()], undefined, NOW, watch).next;
-  for (let minute = 1; minute <= 16; minute += 1) state = run([], state, NOW + minute * MINUTE, watch).next;
+  for (let minute = 1; minute <= 61; minute += 1) state = run([], state, NOW + minute * MINUTE, watch).next;
 
-  const back = run([atTarget()], state, NOW + 17 * MINUTE, watch);
+  const back = run([atTarget()], state, NOW + 62 * MINUTE, watch);
 
   assert.deepEqual(back.events.map((event) => event.type), ['TARGET_HIT']);
   assert.doesNotMatch(back.events[0].title, /HATIRLATMA/);
@@ -212,9 +212,16 @@ test('treats an availability value it has never seen as buyable', () => {
   assert.deepEqual(sizesAtTarget(offer, PRODUCT_WATCH), ['XL']);
 });
 
-test('records a silent baseline on the very first run of a product watch', () => {
+test('reports a listed product calmly on the very first run of a product watch', () => {
   const { events, next } = run([makeOffer()], undefined);
 
-  assert.deepEqual(events, []);
+  assert.deepEqual(events.map((event) => [event.type, event.priority]), [['LISTED', PRIORITY.NORMAL]]);
   assert.equal(next.listed, true);
+  assert.deepEqual(run([], undefined).events, [], 'nothing to say when it is not listed');
+});
+
+test('tags offer alerts with the offer they belong to', () => {
+  const { events } = run([atTarget()], { listed: true, offers: {} });
+
+  assert.equal(events[0].offerKey, '06318023:700');
 });

@@ -7,7 +7,7 @@
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { runCheck } from './check.js';
+import { judgeRun, runCheck } from './check.js';
 import { loadConfig } from './config.js';
 import { PRIORITY } from './evaluate.js';
 import { acquireLock, refreshLock } from './lock.js';
@@ -37,16 +37,26 @@ function withJitter(seconds) {
 }
 
 /**
- * Dead-man's switch: an outside service (e.g. healthchecks.io) alerts the phone when these
- * pings stop, which is the only way to learn that the machine running this is off.
+ * Dead-man's switch: an outside service (healthchecks.io) alerts the phone through its own channel
+ * when these pings stop, which is the only way to learn that the watcher is not running at all.
+ * A '/fail' ping reports at once that alerts cannot reach the phone.
  */
-async function pingHealthcheck(url, logger) {
-  if (!url) return;
+async function pingHealthcheck(url, outcome, logger) {
+  if (!url || outcome === 'skip') return;
+  const target = new URL(url);
+  if (outcome === 'fail') target.pathname = `${target.pathname.replace(/\/$/, '')}/fail`;
   try {
-    await fetch(url, { signal: AbortSignal.timeout(HEALTHCHECK_TIMEOUT_MS) });
+    const response = await fetch(target, { signal: AbortSignal.timeout(HEALTHCHECK_TIMEOUT_MS) });
+    if (!response.ok) await logger.warn(`Sağlık pingi HTTP ${response.status} döndü`);
   } catch (error) {
     await logger.warn(`Sağlık pingi gönderilemedi: ${error.message}`);
   }
+}
+
+/** GitHub Actions turns these lines into visible annotations on the run page. */
+function annotate(level, message) {
+  if (process.env.GITHUB_ACTIONS !== 'true') return;
+  process.stdout.write(`::${level}::${message.replace(/%/g, '%25').replace(/\r?\n/g, '%0A')}\n`);
 }
 
 async function buildDeps(logger, dryRun) {
@@ -62,28 +72,30 @@ async function buildDeps(logger, dryRun) {
 
 /**
  * Runs one check and persists the result.
- * @param {object | null} unsavedState state from an earlier cycle whose save failed; it is newer than the file on disk
- * @returns {Promise<{ result: object, unsavedState: object | null }>}
+ * @param {object | null} carriedState state from an earlier cycle whose save failed; it is newer than the file on disk
+ * @returns {Promise<{ result: object, unsavedState: object | null, verdict: object }>}
  */
-async function checkOnce({ config, client, notifier, logger, dryRun }, unsavedState = null) {
-  let state = unsavedState;
+async function checkOnce({ config, client, notifier, logger, dryRun }, carriedState = null) {
+  let state = carriedState;
   if (state === null) {
     const loaded = await loadState(PATHS.state);
     if (loaded.warning) await logger.warn(loaded.warning);
     state = loaded.state;
   }
   const result = await runCheck({ config, state, client, notifier, logger, now: Date.now(), dryRun });
-  if (dryRun) return { result, unsavedState: null };
+  if (dryRun) return { result, unsavedState: null, verdict: judgeRun(result, { saveFailed: false, failureThreshold: config.failureThreshold }) };
 
-  if (result.errors.length === 0) await pingHealthcheck(config.healthcheckUrl, logger);
+  let unsavedState = null;
   try {
     await saveState(PATHS.state, result.nextState);
-    return { result, unsavedState: null };
   } catch (error) {
     // Alerts already went out. Carrying the state in memory stops the next cycle from sending them all again.
     await logger.error(`${error.message}. Durum bellekte tutuluyor.`);
-    return { result, unsavedState: result.nextState };
+    unsavedState = result.nextState;
   }
+  const verdict = judgeRun(result, { saveFailed: unsavedState !== null, failureThreshold: config.failureThreshold });
+  await pingHealthcheck(config.healthcheckUrl, verdict.ping, logger);
+  return { result, unsavedState, verdict };
 }
 
 /** The check cycle itself keeps crashing (bad config.json, disk trouble): tell the phone through the last working setup. */
@@ -162,11 +174,15 @@ async function runSingleCheck(deps) {
       return 0;
     }
   }
-  const { result, unsavedState } = await checkOnce(deps);
+  const { result, verdict } = await checkOnce(deps);
   if (deps.dryRun) {
     for (const event of result.events) process.stdout.write(`\n[${event.type}] ${event.title}\n${event.message}\n${event.url ?? ''}\n`);
   }
-  return result.errors.length > 0 || unsavedState !== null ? 1 : 0;
+  for (const event of result.undelivered) annotate('error', `Telegram'a ulaşmadı (sonraki kontrolde tekrar denenecek): ${event.title}`);
+  if (verdict.broken) annotate('error', `Takip sorunlu: ${result.errors.join(' | ') || 'bildirim ya da kayıt hatası'}`);
+  else if (verdict.degraded) annotate('warning', `Geçici hata, sonraki kontrolde tekrar denenecek: ${result.errors.join(' | ')}`);
+  // A red run (and GitHub's e-mail) means the owner must act; a passing hiccup stays green.
+  return verdict.broken ? 1 : 0;
 }
 
 async function main() {

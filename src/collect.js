@@ -46,7 +46,9 @@ async function collectProductOffers(watch, client, store) {
   const failures = signals.filter((result) => result.status === 'rejected').map((result) => result.reason.message);
   if (failures.length === signals.length) throw new Error(failures.join(' | '));
 
-  const offers = mergeByKey(signals.filter((result) => result.status === 'fulfilled').map((result) => result.value));
+  // The search grid is served fresh, while the product page can sit in Zara's CDN cache for ~10 minutes:
+  // when both know an offer, the search copy (listed first) wins.
+  const offers = mergeByKey([search, page].filter((result) => result.status === 'fulfilled').map((result) => result.value));
   // With one signal down, "not listed" is not trustworthy: report an error instead of a false delisting.
   if (failures.length > 0 && offers.length === 0) throw new Error(`Kısmi hata, sonuç güvenilir değil: ${failures[0]}`);
   return { offers, warnings: failures };

@@ -6,7 +6,10 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HTTP_TIMEOUT_MS = 15_000;
-const HTTP_ATTEMPTS = 2;
+const HTTP_ATTEMPTS = 3;
+const RETRY_WAIT_MS = 1_000;
+const MAX_RETRY_AFTER_MS = 10_000; // never wait longer than this for Telegram's 429 "retry_after"
+const MAX_ERROR_DETAIL_LENGTH = 200;
 const LOCAL_COMMAND_TIMEOUT_MS = 20_000;
 const TOAST_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'toast.ps1');
 const ZARA_URL_PREFIX = 'https://www.zara.com/';
@@ -17,21 +20,51 @@ const TELEGRAM_SILENT_MAX_PRIORITY = 2; // heartbeats arrive without sound
 const PUSHOVER_EMERGENCY = Object.freeze({ priority: 2, retry: 30, expire: 3600 });
 const PUSHOVER_PRIORITY_BY_EVENT = Object.freeze({ 5: 2, 4: 1, 3: 0, 2: -1, 1: -2 });
 
-async function postWithRetry(fetchImpl, url, init, label) {
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Rate limits and server errors may pass; a rejected token or a blocked bot will not. */
+function isRetryableStatus(status) {
+  return status === 429 || status >= 500;
+}
+
+/**
+ * Reads the service's own explanation (e.g. Telegram's "Forbidden: bot was blocked by the user")
+ * and its requested back-off. The text never contains the token, which only lives in the URL.
+ */
+async function readErrorDetail(response) {
+  try {
+    const data = JSON.parse(await response.text());
+    const description = data?.description ?? data?.error ?? data?.errors?.join?.(', ') ?? '';
+    const retryAfterSeconds = Number(data?.parameters?.retry_after);
+    return {
+      description: String(description).slice(0, MAX_ERROR_DETAIL_LENGTH),
+      retryAfterMs: Number.isFinite(retryAfterSeconds) ? Math.min(retryAfterSeconds * 1000, MAX_RETRY_AFTER_MS) : null,
+    };
+  } catch {
+    return { description: '', retryAfterMs: null };
+  }
+}
+
+async function postWithRetry(fetchImpl, url, init, label, retryDelayMs) {
   let lastError;
   for (let attempt = 1; attempt <= HTTP_ATTEMPTS; attempt += 1) {
+    let waitMs = retryDelayMs;
     try {
       const response = await fetchImpl(url, { ...init, method: 'POST', signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) });
       if (response.ok) return;
-      lastError = new Error(`${label} HTTP ${response.status}`);
+      const detail = await readErrorDetail(response);
+      lastError = new Error(`${label} HTTP ${response.status}${detail.description ? `: ${detail.description}` : ''}`);
+      if (!isRetryableStatus(response.status)) break;
+      if (detail.retryAfterMs !== null) waitMs = Math.max(waitMs, detail.retryAfterMs);
     } catch (error) {
-      lastError = error;
+      lastError = new Error(`${label}: ${error.message}`); // network error or timeout: worth another try
     }
+    if (attempt < HTTP_ATTEMPTS) await sleep(waitMs);
   }
   throw lastError;
 }
 
-function postToNtfy({ ntfy, event, fetchImpl }) {
+function postToNtfy({ ntfy, event, fetchImpl, retryDelayMs }) {
   const body = {
     topic: ntfy.topic,
     title: event.title,
@@ -40,11 +73,11 @@ function postToNtfy({ ntfy, event, fetchImpl }) {
     tags: event.tags ?? [],
     ...(event.url ? { click: event.url, actions: [{ action: 'view', label: 'Ürünü aç', url: event.url }] } : {}),
   };
-  return postWithRetry(fetchImpl, ntfy.server, { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, 'ntfy');
+  return postWithRetry(fetchImpl, ntfy.server, { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, 'ntfy', retryDelayMs);
 }
 
 /** Sends through the shopper's own Telegram bot. The token is part of the URL, so it is never logged. */
-function postToTelegram({ telegram, event, fetchImpl }) {
+function postToTelegram({ telegram, event, fetchImpl, retryDelayMs }) {
   const body = {
     chat_id: telegram.chatId,
     text: `${event.title}\n\n${event.message}`,
@@ -52,10 +85,10 @@ function postToTelegram({ telegram, event, fetchImpl }) {
     ...(event.url ? { reply_markup: { inline_keyboard: [[{ text: "Zara'da aç", url: event.url }]] } } : {}),
   };
   const url = `${TELEGRAM_API}/bot${telegram.token}/sendMessage`;
-  return postWithRetry(fetchImpl, url, { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, 'Telegram');
+  return postWithRetry(fetchImpl, url, { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, 'Telegram', retryDelayMs);
 }
 
-function postToPushover({ pushover, event, fetchImpl }) {
+function postToPushover({ pushover, event, fetchImpl, retryDelayMs }) {
   const priority = PUSHOVER_PRIORITY_BY_EVENT[event.priority] ?? 0;
   const body = new URLSearchParams({
     token: pushover.token,
@@ -68,7 +101,7 @@ function postToPushover({ pushover, event, fetchImpl }) {
       : {}),
     ...(event.url ? { url: event.url, url_title: "Zara'da aç" } : {}),
   });
-  return postWithRetry(fetchImpl, PUSHOVER_URL, { body }, 'Pushover');
+  return postWithRetry(fetchImpl, PUSHOVER_URL, { body }, 'Pushover', retryDelayMs);
 }
 
 function runLocalCommand(file, args, env) {
@@ -105,6 +138,7 @@ export function createNotifier({
   showToast = showWindowsToast,
   openBrowser = openInDefaultBrowser,
   platform = process.platform,
+  retryDelayMs = RETRY_WAIT_MS,
 }) {
   const isWindows = platform === 'win32';
 
@@ -113,11 +147,11 @@ export function createNotifier({
   function remoteChannelsFor(event) {
     const channels = [];
     if (notify.telegram.enabled) {
-      channels.push({ name: 'telegram', remote: true, run: () => postToTelegram({ telegram: notify.telegram, event, fetchImpl }) });
+      channels.push({ name: 'telegram', remote: true, run: () => postToTelegram({ telegram: notify.telegram, event, fetchImpl, retryDelayMs }) });
     }
-    if (notify.ntfy.enabled) channels.push({ name: 'ntfy', remote: true, run: () => postToNtfy({ ntfy: notify.ntfy, event, fetchImpl }) });
+    if (notify.ntfy.enabled) channels.push({ name: 'ntfy', remote: true, run: () => postToNtfy({ ntfy: notify.ntfy, event, fetchImpl, retryDelayMs }) });
     if (notify.pushover.enabled) {
-      channels.push({ name: 'pushover', remote: true, run: () => postToPushover({ pushover: notify.pushover, event, fetchImpl }) });
+      channels.push({ name: 'pushover', remote: true, run: () => postToPushover({ pushover: notify.pushover, event, fetchImpl, retryDelayMs }) });
     }
     return channels;
   }

@@ -8,7 +8,7 @@ export const PRIORITY = Object.freeze({ MAX: 5, HIGH: 4, NORMAL: 3, LOW: 2 });
 const MS_PER_MINUTE = 60_000;
 const UNKNOWN_SIZE_LABEL = 'beden bilgisi yok';
 // An offer must be absent this long (in complete, error-free cycles) before its alert state is forgotten.
-const FORGET_HIT_AFTER_MS = 15 * MS_PER_MINUTE;
+const FORGET_HIT_AFTER_MS = 60 * MS_PER_MINUTE;
 
 export function matchesWatch(offer, watch) {
   if (watch.ref && offer.ref !== watch.ref) return false;
@@ -43,6 +43,7 @@ function targetHitEvent(watch, offer, hitSizes, isReminder) {
   return {
     type: 'TARGET_HIT',
     watchId: watch.id,
+    offerKey: offer.key,
     priority: PRIORITY.MAX,
     tags: ['rotating_light', 'shopping_bags'],
     title: `${isReminder ? 'HATIRLATMA: ' : ''}HEDEF FİYAT! ${formatTl(offer.price)} - ${offer.name}`,
@@ -56,6 +57,7 @@ function priceDropEvent(watch, offer, previousPrice) {
   return {
     type: 'PRICE_DROP',
     watchId: watch.id,
+    offerKey: offer.key,
     priority: watch.type === 'product' ? PRIORITY.HIGH : PRIORITY.NORMAL,
     tags: ['chart_with_downwards_trend'],
     title: `Fiyat düştü: ${formatTl(previousPrice)} -> ${formatTl(offer.price)} - ${offer.name}`,
@@ -74,6 +76,19 @@ function listedEvent(watch, offers) {
     message: `Ürün Zara'da yeniden listelendi.\n${offers.map(describeOffer).join('\n')}`,
     url: offers[0].url,
     opensPage: true,
+  };
+}
+
+/** First check of a product watch (or a lost state): say what we see, without the alarm of a relisting. */
+function firstSightEvent(watch, offers) {
+  return {
+    type: 'LISTED',
+    watchId: watch.id,
+    priority: PRIORITY.NORMAL,
+    tags: ['eyes'],
+    title: `Ürün şu an satışta: ${watch.label}`,
+    message: `İlk kontrolde ürün Zara'da satışta görüldü.\n${offers.map(describeOffer).join('\n')}`,
+    url: offers[0].url,
   };
 }
 
@@ -129,9 +144,10 @@ export function evaluateWatch({ watch, offers, previous = {}, now, remindMinutes
   const events = [];
   const listed = offers.length > 0;
 
-  // With no earlier state there is nothing to compare against: record a silent baseline
-  // (a lost state file must not announce an already listed product as 'relisted').
+  // With no earlier state there is nothing to compare against. A listed product is still reported,
+  // calmly: after a lost state it may be a relisting we would otherwise never mention.
   const isFirstRun = previous.listed === undefined;
+  if (watch.type === 'product' && isFirstRun && listed) events.push(firstSightEvent(watch, offers));
   if (watch.type === 'product' && !isFirstRun) {
     if (listed && previous.listed !== true) events.push(listedEvent(watch, offers));
     if (!listed && previous.listed === true) events.push(delistedEvent(watch));
