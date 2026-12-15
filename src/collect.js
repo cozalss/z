@@ -19,11 +19,24 @@ function preferBuyableSize(sizes) {
   return (buyable.length > 0 ? buyable : sizes).reduce((best, size) => (size.price < best.price ? size : best));
 }
 
+/** Keys sizes by name; a nameless or repeated name gets its position, so no size of a copy is lost. */
+function sizeKeys(sizes) {
+  const seen = new Map();
+  return sizes.map((size, index) => {
+    if (!size.name) return `#${index}`;
+    const count = (seen.get(size.name) ?? 0) + 1;
+    seen.set(size.name, count);
+    return count === 1 ? size.name : `${size.name}#${count}`;
+  });
+}
+
 function combineSizes(first, second) {
-  const sizes = new Map(first.map((size) => [size.name, size]));
-  for (const size of second) {
-    const known = sizes.get(size.name);
-    sizes.set(size.name, known === undefined ? size : preferBuyableSize([known, size]));
+  const firstKeys = sizeKeys(first);
+  const sizes = new Map(first.map((size, index) => [firstKeys[index], size]));
+  const secondKeys = sizeKeys(second);
+  for (const [index, size] of second.entries()) {
+    const known = sizes.get(secondKeys[index]);
+    sizes.set(secondKeys[index], known === undefined ? size : preferBuyableSize([known, size]));
   }
   return [...sizes.values()];
 }
@@ -63,18 +76,23 @@ function assertParsed(parsedCount, rawCount, source) {
 }
 
 function offersFromPage(page, watch, store) {
-  if (!page.listed) return [];
+  if (!page.listed) return { offers: [], warnings: [] };
   const product = page.json.product;
   // The watched address shows some other product: a redirect to a successor, or a changed id format.
   // Reading that as "not listed" would hide the change, so it is reported instead.
   if (normalizeSeoId(product?.seo?.seoProductId) !== normalizeSeoId(watch.seoId)) {
     throw new Error(`Ürün sayfası başka bir ürünü gösteriyor (${product?.detail?.displayReference ?? '?'} ${product?.name ?? ''}); adres ya da Zara biçimi değişmiş olabilir`);
   }
-  const parsed = parseProductPage(page.json, store);
+  // The address was just verified to be the watched product, so an offer missing its reference is ours.
+  const parsed = parseProductPage(page.json, store).map((offer) => (offer.ref ? offer : { ...offer, ref: watch.ref }));
   // An explicitly empty colour list is a product with nothing on offer; a missing one is a format change.
   const colours = product?.detail?.colors;
   assertParsed(parsed.length, Array.isArray(colours) ? colours.length : 1, 'Ürün sayfası');
-  return parsed;
+  // A colour Zara prices that could not be read may be the wanted one: say so instead of dropping it.
+  const priced = (Array.isArray(colours) ? colours : []).filter((colour) => colour !== null && typeof colour === 'object' && colour.priceUnavailable !== true);
+  const unread = priced.length - parsed.length;
+  const warnings = unread > 0 ? [`Ürün sayfasında ${unread} renk okunamadı (Zara yanıt biçimi değişmiş olabilir)`] : [];
+  return { offers: parsed, warnings };
 }
 
 function offersFromRefSearch(grid, watch, store) {
@@ -97,10 +115,12 @@ async function collectProductOffers(watch, client, store) {
   const failures = signals.filter((result) => result.status === 'rejected').map((result) => result.reason.message);
   if (failures.length === signals.length) throw new Error(failures.join(' | '));
 
-  const offers = mergeByKey([search, page].filter((result) => result.status === 'fulfilled').map((result) => result.value));
+  const pageOffers = page.status === 'fulfilled' ? page.value.offers : [];
+  const searchOffers = search.status === 'fulfilled' ? search.value : [];
+  const offers = mergeByKey([searchOffers, pageOffers]);
   // With one signal down, "not listed" is not trustworthy: report an error instead of a false delisting.
   if (failures.length > 0 && offers.length === 0) throw new Error(`Kısmi hata, sonuç güvenilir değil: ${failures[0]}`);
-  return { offers, warnings: failures };
+  return { offers, warnings: [...failures, ...(page.status === 'fulfilled' ? page.value.warnings : [])] };
 }
 
 async function readSearchPage(query, watch, client, store, token) {

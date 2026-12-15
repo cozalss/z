@@ -96,7 +96,13 @@ export function createZaraClient({
         return { listed: false, json: null };
       }
       if (status === AJAX_REDIRECT_STATUS && json?.location) {
-        url = json.location;
+        // Zara may answer with a path ("/tr/tr/..."): it is resolved on Zara's host, and request()
+        // still refuses anything that ends up off zara.com.
+        try {
+          url = new URL(String(json.location), `https://${ZARA_HOST}/`).href;
+        } catch {
+          throw new ZaraHttpError(`Ürün sayfası geçersiz bir adrese yönlendirdi: ${String(json.location).slice(0, 100)}`, status);
+        }
         continue;
       }
       if (status !== 200) throw new ZaraHttpError(`Ürün sayfası HTTP ${status} döndü`, status);

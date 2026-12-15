@@ -64,17 +64,27 @@ function photoUrl(template) {
   }
 }
 
-/** The flat product shot ("-e1") shows the garment itself best; otherwise the first photo. */
+/** The entries of a list Zara sends; anything else (a new shape, null entries) reads as no entries. */
+const entriesOf = (value) => (Array.isArray(value) ? value.filter((entry) => entry !== null && typeof entry === 'object') : []);
+
+/** The flat product shot ("-e1") shows the garment itself best; otherwise the first usable photo. */
 function pagePhoto(color) {
-  const images = (color.xmedia ?? []).filter((media) => media?.type === 'image');
-  const flat = images.find((media) => /-e1$/.test(media.name ?? ''));
-  return photoUrl((flat ?? images[0])?.url);
+  const photos = entriesOf(color.xmedia)
+    .filter((media) => media.type === 'image')
+    .map((media) => ({ flat: /-e1$/.test(media.name ?? ''), url: photoUrl(media.url) }))
+    .filter((photo) => photo.url !== null);
+  return (photos.find((photo) => photo.flat) ?? photos[0])?.url ?? null;
 }
 
 function cardPhoto(component) {
-  const image = (component.media ?? []).map((media) => media?.asset).find((asset) => asset?.type === 'image');
-  return photoUrl(image?.url);
+  const urls = entriesOf(component.media)
+    .map((media) => media.asset)
+    .filter((asset) => asset?.type === 'image')
+    .map((asset) => photoUrl(asset.url));
+  return urls.find((url) => url !== null) ?? null;
 }
+
+const hasId = (id) => id !== undefined && id !== null && String(id) !== '';
 
 /** Parses `<product-url>?ajax=true`. Returns one offer per colour, [] when no product is present. */
 export function parseProductPage(json, store) {
@@ -85,24 +95,26 @@ export function parseProductPage(json, store) {
   const seoId = normalizeSeoId(product.seo?.seoProductId);
   const keyword = product.seo?.keyword ?? '';
 
-  return colors
-    .map((color) => {
+  return entriesOf(colors)
+    .map((color, index) => {
+      const sizes = entriesOf(color.sizes);
       // Normally the colour carries the price; should only its sizes carry one, the lowest of them stands in.
-      const sizePrices = (color.sizes ?? []).map((size) => toLira(size.price)).filter((value) => value !== null);
+      const sizePrices = sizes.map((size) => toLira(size.price)).filter((value) => value !== null);
       const price = toLira(color.price) ?? (sizePrices.length > 0 ? Math.min(...sizePrices) : null);
       return {
-        key: `${seoId}:${color.id}`,
+        // A colour without an id must never share a key with another one: merging would fuse their stock.
+        key: hasId(color.id) ? `${seoId}:${color.id}` : `${seoId}:renk-${index}`,
         seoId,
         ref: product.detail.displayReference ?? null,
         name: product.name ?? '',
         color: color.name ?? '',
-        colorId: String(color.id),
+        colorId: hasId(color.id) ? String(color.id) : '',
         price,
         oldPrice: toLira(color.oldPrice),
         season: seasonOf(color.reference),
         url: buildProductUrl(store, keyword, seoId, color.productId),
         imageUrl: pagePhoto(color),
-        sizes: (color.sizes ?? []).map((size) => ({
+        sizes: sizes.map((size) => ({
           name: String(size.name ?? ''),
           availability: size.availability ?? 'unknown',
           price: toLira(size.price) ?? price,
@@ -133,7 +145,7 @@ export function parseSearchGrid(json, store) {
         season: seasonOf(component.identifier.reference),
         url: buildProductUrl(store, keyword, seoId, discernProductId),
         imageUrl: cardPhoto(component),
-        sizes: (component.sizes ?? []).map((size) => ({
+        sizes: entriesOf(component.sizes).map((size) => ({
           name: String(size.nomenclature?.name ?? ''),
           availability: size.availability ?? 'unknown',
           price: toLira(size.pricing?.price?.current?.value) ?? price,
