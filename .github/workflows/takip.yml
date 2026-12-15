@@ -83,11 +83,31 @@ jobs:
           key: ${{ env.STATE_KEY }}
           lookup-only: true
 
+      # The cache can take a few seconds to list an entry it has just stored: a first miss right after
+      # the save is not proof of a lost state (seen in practice: the next run restored such a "missing"
+      # entry). Only an entry still missing after a minute counts as lost.
+      - name: Confirm state saved (second look)
+        id: confirm_again
+        if: always() && steps.check.outputs.ping != '' && steps.confirm.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in 1 2 3 4 5 6; do
+            sleep 10
+            count=$(gh api "repos/${{ github.repository }}/actions/caches?key=$STATE_KEY" --jq '.total_count' 2>/dev/null || echo 0)
+            if [ "${count:-0}" -ge 1 ]; then
+              echo "State found after $((attempt * 10)) s."
+              echo "found=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "found=false" >> "$GITHUB_OUTPUT"
+
       - name: Report to the dead-man switch
         if: always() && steps.check.outputs.ping != ''
         env:
           OUTCOME: ${{ steps.check.outputs.ping }}
-          STATE_SAVED: ${{ steps.confirm.outputs.cache-hit }}
+          STATE_SAVED: ${{ steps.confirm.outputs.cache-hit == 'true' || steps.confirm_again.outputs.found == 'true' }}
           HEALTHCHECK_URL: ${{ secrets.ZARA_HEALTHCHECK_URL }}
         run: |
           if [ -z "$HEALTHCHECK_URL" ]; then
