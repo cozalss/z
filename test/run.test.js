@@ -74,13 +74,13 @@ test('a healthy run exits 0, saves the state, and hands "success" to the dead-ma
   });
 });
 
-test('a run whose alert cannot reach Telegram turns red and hands over "fail"', async () => {
+test('a lost status note only warns: the run stays green and still proves life', async () => {
   await withProject(async (dir) => {
     const run = await runWatcher(dir, { env: { STUB_TELEGRAM: 'blocked' } });
 
-    assert.equal(run.code, 1);
-    assert.equal(run.handedOver, 'ping=fail\n');
-    assert.match(run.stdout, /::error::Telegram'a ulaşmadı/);
+    assert.equal(run.code, 0);
+    assert.equal(run.handedOver, 'ping=success\n');
+    assert.match(run.stdout, /::warning::Telegram'a ulaşmadı/);
   });
 });
 

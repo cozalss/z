@@ -5,9 +5,10 @@ import { execFile } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const HTTP_TIMEOUT_MS = 15_000;
-const HTTP_ATTEMPTS = 3;
-const RETRY_WAIT_MS = 1_000;
+const HTTP_TIMEOUT_MS = 10_000;
+// Four attempts with a doubling wait (2, 4, 8 s): a Telegram blip of a quarter minute loses nothing.
+const HTTP_ATTEMPTS = 4;
+const RETRY_WAIT_MS = 2_000;
 const MAX_RETRY_AFTER_MS = 10_000; // never wait longer than this for Telegram's 429 "retry_after"
 const MAX_ERROR_DETAIL_LENGTH = 200;
 const LOCAL_COMMAND_TIMEOUT_MS = 20_000;
@@ -60,7 +61,7 @@ async function telegramRefusal(response) {
 async function postWithRetry(fetchImpl, url, init, label, retryDelayMs, refusalOf = null) {
   let lastError;
   for (let attempt = 1; attempt <= HTTP_ATTEMPTS; attempt += 1) {
-    let waitMs = retryDelayMs;
+    let waitMs = retryDelayMs * 2 ** (attempt - 1);
     try {
       const response = await fetchImpl(url, { ...init, method: 'POST', signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) });
       if (response.ok) {

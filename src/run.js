@@ -7,7 +7,7 @@
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { judgeRun, runCheck } from './check.js';
+import { isRoutineEvent, judgeRun, runCheck } from './check.js';
 import { loadConfig } from './config.js';
 import { PRIORITY } from './evaluate.js';
 import { handOverPing, pingHealthcheck } from './healthcheck.js';
@@ -166,7 +166,7 @@ async function runSingleCheck(deps) {
   }
   if (!(await handOverPing(verdict.ping))) await pingHealthcheck(deps.config.healthcheckUrl, verdict.ping, deps.logger);
 
-  for (const event of result.undelivered) annotate('error', `Telegram'a ulaşmadı (sonraki kontrolde tekrar denenecek): ${event.title}`);
+  for (const event of result.undelivered) annotate(isRoutineEvent(event) ? 'warning' : 'error', `Telegram'a ulaşmadı (sonraki kontrolde tekrar denenecek): ${event.title}`);
   if (verdict.broken) annotate('error', `Takip sorunlu: ${result.errors.join(' | ') || 'bildirim ya da kayıt hatası'}`);
   else if (verdict.down) annotate('error', `Zara art arda kontrol edilemedi (Telegram'a bildirildi): ${result.errors.join(' | ')}`);
   else if (verdict.degraded) annotate('warning', `Geçici hata, sonraki kontrolde tekrar denenecek: ${result.errors.join(' | ')}`);

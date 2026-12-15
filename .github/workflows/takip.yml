@@ -39,6 +39,7 @@ jobs:
 
       # The watcher's memory between runs (last seen prices, which alerts were already sent).
       - name: Restore state
+        continue-on-error: true # a cache hiccup must not stop the check; it then starts from an empty state
         uses: actions/cache/restore@v6
         with:
           path: data/state.json
@@ -50,7 +51,7 @@ jobs:
         timeout-minutes: 5 # a hung run must end well inside the dead-man switch's grace time
         env:
           DRY_RUN: ${{ inputs.dry_run }}
-          ZARA_DEFER_PING: 'true' # the ping waits until the state is confirmed saved (last step)
+          ZARA_DEFER_PING: 'true' # the ping waits for the last step, after the state is saved
           ZARA_TELEGRAM_TOKEN: ${{ secrets.ZARA_TELEGRAM_TOKEN }}
           ZARA_TELEGRAM_CHAT_ID: ${{ secrets.ZARA_TELEGRAM_CHAT_ID }}
         run: |
@@ -72,58 +73,25 @@ jobs:
           path: data/state.json
           key: ${{ env.STATE_KEY }}
 
-      # actions/cache/save only warns when an upload fails. A lost state means the next run alerts
-      # again, so the save is checked before the dead-man switch is told that all is well.
-      - name: Confirm state saved
-        id: confirm
-        if: always() && steps.check.outputs.ping != ''
-        uses: actions/cache/restore@v6
-        with:
-          path: data/state.json
-          key: ${{ env.STATE_KEY }}
-          lookup-only: true
-
-      # The cache can take a few seconds to list an entry it has just stored: a first miss right after
-      # the save is not proof of a lost state (seen in practice: the next run restored such a "missing"
-      # entry). Only an entry still missing after a minute counts as lost.
-      - name: Confirm state saved (second look)
-        id: confirm_again
-        if: always() && steps.check.outputs.ping != '' && steps.confirm.outputs.cache-hit != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          for attempt in 1 2 3 4 5 6; do
-            sleep 10
-            count=$(gh api "repos/${{ github.repository }}/actions/caches?key=$STATE_KEY" --jq '.total_count' 2>/dev/null || echo 0)
-            if [ "${count:-0}" -ge 1 ]; then
-              echo "State found after $((attempt * 10)) s."
-              echo "found=true" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-          done
-          echo "found=false" >> "$GITHUB_OUTPUT"
-
+      # Only the check's own verdict reaches the switch. A just-saved cache entry is sometimes listed a few
+      # seconds late, so checking the save here raised false alarms; a state that is really lost shows up
+      # anyway (the next run then reports a long pause, and at worst repeats one alert).
       - name: Report to the dead-man switch
         if: always() && steps.check.outputs.ping != ''
         env:
           OUTCOME: ${{ steps.check.outputs.ping }}
-          STATE_SAVED: ${{ steps.confirm.outputs.cache-hit == 'true' || steps.confirm_again.outputs.found == 'true' }}
           HEALTHCHECK_URL: ${{ secrets.ZARA_HEALTHCHECK_URL }}
         run: |
           if [ -z "$HEALTHCHECK_URL" ]; then
             echo "::warning::ZARA_HEALTHCHECK_URL is missing: the dead-man switch (healthchecks.io) is off."
             exit 0
           fi
-          if [ "$OUTCOME" = "success" ] && [ "$STATE_SAVED" != "true" ]; then
-            echo "::error::The state could not be saved to the cache: the next run may repeat alerts."
-            OUTCOME=fail
-          fi
           case "$OUTCOME" in
             success) target="$HEALTHCHECK_URL" ;;
             fail) target="${HEALTHCHECK_URL%/}/fail" ;;
             *) echo "Zara could not be checked: no proof of life sent."; exit 0 ;;
           esac
-          curl -fsS -m 10 --retry 3 -o /dev/null "$target" || echo "::warning::The dead-man switch could not be reached."
+          curl -fsS -m 15 --retry 5 --retry-delay 5 --retry-all-errors -o /dev/null "$target" || echo "::warning::The dead-man switch could not be reached."
 
       # GitHub switches off scheduled workflows in repositories with no activity for 60 days.
       # Re-enabling the workflow through the API resets that timer.

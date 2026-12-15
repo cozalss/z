@@ -5,6 +5,15 @@ import { evaluateWatch, matchesWatch } from './evaluate.js';
 import { DEGRADED_ALERT_AFTER_RUNS, evaluateHealth } from './health.js';
 import { formatTl } from './text.js';
 
+// Status notes whose loss costs nothing: they are retried next run and say nothing urgent.
+const ROUTINE_EVENT_TYPES = new Set(['HEARTBEAT', 'MONITOR_RECOVERED', 'MONITOR_GAP', 'MONITOR_DEGRADED', 'DELISTED']);
+// An alert that matters is reported as lost only when it failed in this many runs in a row: one Telegram
+// blip is healed by the next run's retry and must not raise the dead-man switch's alarm.
+export const LOST_RUNS_BEFORE_ALARM = 2;
+
+/** True for a status note whose loss is harmless (see ROUTINE_EVENT_TYPES). */
+export const isRoutineEvent = (event) => ROUTINE_EVENT_TYPES.has(event.type);
+
 const NO_PHONE_CHANNEL_WARNING = 'Telefona bildirim kanalı (Telegram) bağlı değil: alarmlar yalnızca bu bilgisayarda görünür';
 
 function summarize(watch, offers) {
@@ -129,9 +138,14 @@ export async function runCheck({ config, state, client, notifier, logger, now, d
   const undelivered = [...results.flatMap((result) => result.undelivered ?? []), ...undeliveredHealth];
   for (const event of undelivered) await logger.error(`Bildirim telefona ulaşmadı, sonraki kontrolde tekrar denenecek: ${event.title}`);
 
+  const lostCritical = undelivered.some((event) => !isRoutineEvent(event));
   const nextState = {
     watches: Object.fromEntries(results.filter((result) => result.state !== undefined).map((result) => [result.watch.id, result.state])),
-    health: healthStateAfterDelivery(health, undeliveredHealth, savedHealth, config.failureThreshold),
+    health: {
+      ...healthStateAfterDelivery(health, undeliveredHealth, savedHealth, config.failureThreshold),
+      // Runs in a row in which an alert that matters could not reach the phone (it is retried every run).
+      consecutiveLostRuns: lostCritical ? (savedHealth.consecutiveLostRuns ?? 0) + 1 : 0,
+    },
   };
 
   await logger.info(`Kontrol bitti: ${results.map((result) => result.summary).join(' | ')}`);
@@ -147,7 +161,8 @@ export async function runCheck({ config, state, client, notifier, logger, now, d
 
 /**
  * Sorts a finished run into what the owner must hear about, and what the dead-man switch is told.
- * - broken: alerts did not reach the phone, or the state could not be kept. The run turns red (GitHub
+ * - broken: an alert that matters did not reach the phone in LOST_RUNS_BEFORE_ALARM runs in a row (a
+ *   single loss is retried next run), or the state could not be kept. The run turns red (GitHub
  *   e-mails the owner) and the switch gets "fail", because nothing else would tell anyone.
  * - down: Zara has failed long enough for the Telegram "not working" alert. The run stays green (no
  *   e-mail on every run of an outage); the switch hears nothing and raises its own alarm.
@@ -156,7 +171,7 @@ export async function runCheck({ config, state, client, notifier, logger, now, d
  */
 export function judgeRun(result, { saveFailed, failureThreshold }) {
   const down = (result.nextState.health.consecutiveFailures ?? 0) >= failureThreshold;
-  const lostAlerts = result.undelivered.length > 0;
+  const lostAlerts = (result.nextState.health.consecutiveLostRuns ?? 0) >= LOST_RUNS_BEFORE_ALARM;
   const broken = lostAlerts || saveFailed;
   const blind = (result.uncheckedWatches ?? 0) > 0;
   return {

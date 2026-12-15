@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { runCheck } from '../src/check.js';
+import { judgeRun, runCheck } from '../src/check.js';
 import { validateConfig } from '../src/config.js';
 import { createZaraClient } from '../src/zara-client.js';
 import { fixture, jsonResponse, silentLogger } from './helpers.js';
@@ -492,9 +492,8 @@ test('follows the search pages so matches beyond the first page are seen', async
 });
 
 test('judges a run: only lost alerts or a lost state turn it red; proof of life only after a real check', async () => {
-  const { judgeRun } = await import('../src/check.js');
-  const run = ({ failures = 0, undelivered = [], errors = [], unchecked = 0 }) => ({
-    nextState: { health: { consecutiveFailures: failures } },
+  const run = ({ failures = 0, lostRuns = 0, undelivered = [], errors = [], unchecked = 0 }) => ({
+    nextState: { health: { consecutiveFailures: failures, consecutiveLostRuns: lostRuns } },
     undelivered,
     errors,
     uncheckedWatches: unchecked,
@@ -505,8 +504,32 @@ test('judges a run: only lost alerts or a lost state turn it red; proof of life 
   assert.deepEqual(judge({ errors: ['page 403'] }), { broken: false, down: false, degraded: true, ping: 'success' }, 'one source down, watch still checked');
   assert.deepEqual(judge({ failures: 1, errors: ['HTTP 503'], unchecked: 1 }), { broken: false, down: false, degraded: true, ping: 'skip' }, 'a blind run is no proof of life');
   assert.deepEqual(judge({ failures: 3, errors: ['HTTP 403'], unchecked: 2 }), { broken: false, down: true, degraded: true, ping: 'skip' }, 'an outage stays green: Telegram and the switch report it');
-  assert.deepEqual(judge({ undelivered: [{ type: 'TARGET_HIT' }] }), { broken: true, down: false, degraded: false, ping: 'fail' });
+  assert.deepEqual(judge({ lostRuns: 1, undelivered: [{ type: 'TARGET_HIT' }] }), { broken: false, down: false, degraded: false, ping: 'success' }, 'one lost alert is retried next run, no alarm yet');
+  assert.deepEqual(judge({ lostRuns: 2, undelivered: [{ type: 'TARGET_HIT' }] }), { broken: true, down: false, degraded: false, ping: 'fail' }, 'lost twice in a row: the phone is really cut off');
   assert.deepEqual(judge({}, true), { broken: true, down: false, degraded: false, ping: 'fail' });
+});
+
+test('only an alert that matters, lost in two runs in a row, counts as lost; a lost heartbeat never does', async () => {
+  const { zara, client } = createScriptedZara();
+  const quietState = { watches: {}, health: {} };
+  const lostHeartbeat = await cycle({ client, ...createRecordingNotifier({ failing: true }) }, quietState, 0);
+  assert.deepEqual(lostHeartbeat.undelivered.map((event) => event.type), ['HEARTBEAT']);
+  assert.equal(lostHeartbeat.nextState.health.consecutiveLostRuns, 0);
+  assert.equal(judgeRun(lostHeartbeat, { saveFailed: false, failureThreshold: 3 }).ping, 'success');
+
+  zara.page = jsonResponse(200, pageAtPrice(59000));
+  const previous = { watches: { hedef: { listed: true, offers: {} } }, health: { lastHeartbeatAt: START } };
+  const first = await cycle({ client, ...createRecordingNotifier({ failing: true }) }, previous, 0);
+  assert.equal(first.nextState.health.consecutiveLostRuns, 1);
+  assert.equal(judgeRun(first, { saveFailed: false, failureThreshold: 3 }).ping, 'success', 'one Telegram blip: retried next run');
+
+  const second = await cycle({ client, ...createRecordingNotifier({ failing: true }) }, first.nextState, 5);
+  assert.equal(second.nextState.health.consecutiveLostRuns, 2);
+  assert.equal(judgeRun(second, { saveFailed: false, failureThreshold: 3 }).ping, 'fail');
+
+  const healed = await cycle({ client, ...createRecordingNotifier() }, second.nextState, 10);
+  assert.equal(healed.nextState.health.consecutiveLostRuns, 0);
+  assert.equal(judgeRun(healed, { saveFailed: false, failureThreshold: 3 }).ping, 'success');
 });
 
 test('a run where Zara could not be checked at all reports the watch as unchecked', async () => {

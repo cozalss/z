@@ -56,15 +56,19 @@ asıl saat **cron-job.org**'dur: iş akışını GitHub API'siyle (`workflow_dis
 6. Actions sekmesinden "Takip" iş akışı bir kez elle çalıştırılır; Telegram'a "kuruldu ve çalışıyor" mesajı gelmelidir.
 
 Ne zaman ne olur:
-- **Kırmızı çalışma** (GitHub e-posta atar) yalnızca bir alarm Telegram'a ulaşamadığında ya da kayıt
-  tutulamadığında olur; nöbetçiye de hemen `/fail` gider. Bunu başka hiçbir şey haber vermezdi.
+- **Kırmızı çalışma** (GitHub e-posta atar, nöbetçiye `/fail` gider) yalnızca önemli bir alarm (hedef fiyat,
+  ürün satışta, fiyat düşüşü, ÇALIŞMIYOR) **art arda iki çalışmada** Telegram'a ulaşamadığında ya da kayıt
+  dosyası yazılamadığında olur. Tek seferlik Telegram aksaklığı bir sonraki çalışmada kendiliğinden yeniden
+  denenir; günlük "çalışıyor" gibi sıradan notların kaybı hiçbir zaman alarm sayılmaz. Telegram her
+  gönderimi 4 kez dener (2, 4, 8 sn arayla).
 - **Zara'ya ulaşılamazsa** çalışma yeşil kalır (kesinti boyunca her çalışmada e-posta gelmesin diye),
   nöbetçiye "yaşıyorum" sinyali gitmez; art arda 3 başarısızlıkta Telegram'a "ÇALIŞMIYOR" uyarısı gider,
   20 dakika sinyal gelmezse nöbetçi de ayrıca uyarır.
 - **Bir kaynak** (ürün sayfası ya da arama) hata verip diğeri çalışırsa takip sürer; bu durum 12 kontrol
   boyunca sürerse bir kez "kısmen çalışıyor" bildirimi gelir.
-- **Nöbetçi sinyali** ancak kayıt GitHub önbelleğine gerçekten kaydedildikten sonra gönderilir;
-  kaydedilemediyse `/fail` gider.
+- **Nöbetçi sinyali** kontrolün kendi sonucuna göre gider. GitHub önbelleği yeni kaydı bazen birkaç saniye
+  geç gösterdiği için "kayıt kaydedildi mi" kontrolü yanlış DOWN ürettiğinden kaldırıldı; gerçekten
+  kaybolan bir kayıt bir sonraki çalışmada "uzun ara" olarak görünür.
 - İki kontrol arası 60 dakikayı aşarsa "... çalışmadı" uyarısı gelir.
 
 Aynı anda hem burada hem Windows'ta çalıştırırsan her alarm iki kez gelir.
