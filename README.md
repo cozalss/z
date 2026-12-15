@@ -51,6 +51,8 @@ asıl saat **cron-job.org**'dur: iş akışını GitHub API'siyle (`workflow_dis
    - **z takip 5dk:** her saat, 2-7-12-…-57. dakikalarda.
    - **z gece 00-25:** her gece 00:00–00:25 arası dakikada bir (Zara fiyat düşüşlerini bu aralıkta yayınlıyor).
    - **z 1 ocak aksam:** 1 Ocak 18:00–23:59 arası dakikada bir (kış indiriminin en olası başlangıcı); 2 Ocak'ta kendiliğinden biter.
+   - **z sezon 25-31 aralik / z sezon ocak / z sezon 1-15 subat:** indirim sezonunda (25 Aralık – 15 Şubat) çift dakikalarda;
+     5 dakikalık işle birlikte iki kontrol arası en fazla 2 dakika. Her biri dönemi bitince kendiliğinden kapanır.
 5. healthchecks.io'da 5 dakikalık bir kontrol açılır ve Telegram'a bağlanır; iş akışı her çalışmada oraya ping atar.
    Ping 20 dakika gelmezse (sistem durduysa) Telegram'a uyarı gelir.
 6. Actions sekmesinden "Takip" iş akışı bir kez elle çalıştırılır; Telegram'a "kuruldu ve çalışıyor" mesajı gelmelidir.
