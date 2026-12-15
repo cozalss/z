@@ -660,3 +660,16 @@ test('a buy-now alarm carries the product photo, also when the page and the sear
   assert.deepEqual(typesOf(sent), ['TARGET_HIT']);
   assert.equal(sent[0].imageUrl, 'https://static.zara.net/p/06318023700-e1.jpg?w=750');
 });
+
+test('a lost alert does not bring back an old "missing since": the coat it was about was just seen', async () => {
+  const { zara, client } = createScriptedZara();
+  zara.page = jsonResponse(200, pageAtPrice(59000));
+  const earlier = { price: 590, hit: true, hitSizes: ['XL'], announcedSizes: ['XL'], notifyCount: 1, lastNotifiedAt: START - 40 * MINUTE, missingSince: START - 50 * MINUTE };
+  const previous = { watches: { hedef: { listed: true, wantedSeenAt: START - 5 * MINUTE, offers: { '01255732:700': earlier } } }, health: { lastHeartbeatAt: START } };
+
+  const lost = await cycle({ client, ...createRecordingNotifier({ failing: true }) }, previous, 0);
+
+  const record = lost.nextState.watches.hedef.offers['01255732:700'];
+  assert.equal(record.missingSince, undefined, 'seen in this run');
+  assert.equal(record.hit, true, 'the reminder is still owed');
+});

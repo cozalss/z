@@ -94,8 +94,11 @@ function rollBackLost(next, savedState, undelivered) {
       // run stays as it is: had the coat sold out in this run, its restock must still ring.
       offers[event.offerKey] = { ...offers[event.offerKey], price: before.price, lowestPrice: before.lowestPrice, lowestAt: before.lowestAt };
     } else if (event.offerKey !== undefined) {
+      // The offer was seen in this run (it raised the event), so the restored record must not keep an
+      // old "missing since": that would soon count it as gone and restart its alarm episode.
+      const { missingSince, ...seenNow } = before ?? {};
       if (before === undefined) delete offers[event.offerKey];
-      else offers[event.offerKey] = before;
+      else offers[event.offerKey] = seenNow;
     }
     if (event.type === 'LISTED' || event.type === 'DELISTED') listed = previous.listed;
   }
@@ -108,7 +111,9 @@ function healthStateAfterDelivery(health, undelivered, previousHealth, failureTh
   return {
     ...health.next,
     ...(lost.has('HEARTBEAT') ? { lastHeartbeatAt: previousHealth.lastHeartbeatAt ?? null } : {}),
-    ...(lost.has('MONITOR_DOWN') ? { alerted: false, consecutiveFailures: failureThreshold - 1 } : {}),
+    // A lost "not working" alert is retried; but if an earlier one reached the phone and no recovery
+    // followed, the owner still believes it is down, and the recovery note must still come.
+    ...(lost.has('MONITOR_DOWN') ? { alerted: previousHealth.alerted === true, consecutiveFailures: failureThreshold - 1 } : {}),
     ...(lost.has('MONITOR_RECOVERED') ? { alerted: true } : {}),
     ...(lost.has('MONITOR_GAP') ? { lastRunAt: previousHealth.lastRunAt } : {}),
     ...(lost.has('MONITOR_DEGRADED') ? { consecutiveDegraded: DEGRADED_ALERT_AFTER_RUNS - 1 } : {}),

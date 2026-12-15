@@ -173,7 +173,11 @@ function evaluateOffer({ watch, offer, previous, now, remindMinutes, maxReminder
   }
 
   const wasHit = previous?.hit === true;
-  const hasNewSize = hitSizes.some((size) => !(previous?.hitSizes ?? []).includes(size));
+  // Sizes already announced in this sale episode (it ends when nothing is buyable at target). A size
+  // that sells out and comes back while others stay buyable is not news: the next reminder lists it,
+  // so a flapping size cannot fire the full alarm every few minutes.
+  const announced = wasHit ? previous.announcedSizes ?? previous.hitSizes ?? [] : [];
+  const hasNewSize = hitSizes.some((size) => !announced.includes(size));
   const notifyCount = wasHit ? previous.notifyCount ?? 0 : 0;
   const reminderDue =
     wasHit && notifyCount <= maxReminders && now - (previous.lastNotifiedAt ?? 0) >= remindMinutes * MS_PER_MINUTE;
@@ -187,6 +191,7 @@ function evaluateOffer({ watch, offer, previous, now, remindMinutes, maxReminder
       lowestAt,
       hit: true,
       hitSizes,
+      announcedSizes: shouldNotify ? [...new Set([...announced, ...hitSizes])] : announced,
       notifyCount: shouldNotify ? notifyCount + 1 : notifyCount,
       lastNotifiedAt: shouldNotify ? now : previous.lastNotifiedAt,
     },
