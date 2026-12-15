@@ -123,6 +123,17 @@ async function withInstantGaps(t, work) {
 
 const sizeSummary = (offer) => offer.sizes.map((size) => `${size.name}:${size.availability}@${size.price}`);
 
+/**
+ * A problem must be reported: as an error for the whole watch, or, when the other signal still
+ * works, as a warning of a partial check. Either way it is never silent.
+ */
+async function assertReported(promise, pattern, label) {
+  const result = await promise.then((value) => ({ value }), (error) => ({ error }));
+  const text = result.error ? result.error.message : result.value.warnings.join(' | ');
+  assert.match(text, pattern, label);
+  return result;
+}
+
 describe('Zara transport: a broken HTTP answer is an error, never "not listed"', () => {
   test('a product page answered with HTML, an empty, truncated or non-object body is an error', async () => {
     const bodies = ['<!DOCTYPE html><html><body>Bakımdayız</body></html>', '', '   ', '{"viewName":"catalog/product-detail/product-detail","product":{"name":"SUN',
@@ -336,10 +347,12 @@ describe('Zara "gone" answers (404/410)', () => {
     }
   });
 
-  test('a block page served as 410 next to an empty search is an error for the whole watch, not "not listed"', async () => {
+  test('a block page served as 410 next to an empty search is a reported partial check, not "not listed"', async () => {
     const { client } = scriptedZara({ page: () => jsonResponse(410, '<html>Access Denied</html>') });
 
-    await assert.rejects(collectOffers(WATCH, client, STORE), /Kısmi hata.*engelleme sayfası/);
+    const { value } = await assertReported(collectOffers(WATCH, client, STORE), /engelleme sayfası/);
+
+    assert.equal(value.warnings.length > 0, true, 'a warning marks the check incomplete, so no delisting is read from it');
   });
 
   test('the page says "removed" but the search shows the coat (its price only in pricing.price.value): the coat is on sale', async () => {
@@ -371,7 +384,7 @@ describe('product page content', () => {
       pageWith([{ price: -59000, sizes: SIZES_WITHOUT_PRICE }]),
     ];
     for (const json of answers) {
-      await assert.rejects(collectOffers(WATCH, fakeClient({ page: listedPage(json) }), STORE), /okunamadı|başka bir ürünü/, JSON.stringify(json).slice(0, 120));
+      await assertReported(collectOffers(WATCH, fakeClient({ page: listedPage(json) }), STORE), /okunamadı|başka bir ürünü/, JSON.stringify(json).slice(0, 120));
     }
   });
 
@@ -541,7 +554,7 @@ describe('search grid content', () => {
     noReference.identifier = { ...noReference.identifier, displayReference: undefined };
     const cases = [[gridOf(noSeo, otherProductCard(1)), /kartı okunamadı/], [gridOf(noReference), /hiçbiri okunamadı/]];
     for (const [grid, message] of cases) {
-      await assert.rejects(collectOffers(WATCH, fakeClient({ search: async () => grid }), STORE), message);
+      await assertReported(collectOffers(WATCH, fakeClient({ search: async () => grid }), STORE), message);
     }
   });
 

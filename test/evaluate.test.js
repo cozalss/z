@@ -63,7 +63,7 @@ test('raises the target alert with the buyable sizes and the product link', () =
   assert.match(events[0].title, /HEDEF FİYAT! 590 TL/);
   assert.match(events[0].message, /Alınabilir beden: XL/);
   assert.equal(events[0].url, makeOffer().url);
-  assert.deepEqual(next.offers['06318023:700'], { price: 590, hit: true, hitSizes: ['XL'], notifyCount: 1, lastNotifiedAt: NOW });
+  assert.deepEqual(next.offers['06318023:700'], { price: 590, lowestPrice: 590, lowestAt: NOW, hit: true, hitSizes: ['XL'], notifyCount: 1, lastNotifiedAt: NOW });
 });
 
 test('raises both alerts when the product reappears already at the target price', () => {

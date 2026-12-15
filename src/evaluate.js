@@ -9,6 +9,8 @@ const MS_PER_MINUTE = 60_000;
 const UNKNOWN_SIZE_LABEL = 'beden bilgisi yok';
 // An offer must be absent this long (in complete, error-free cycles) before its alert state is forgotten.
 const FORGET_HIT_AFTER_MS = 60 * MS_PER_MINUTE;
+// How long the lowest price seen is remembered for price-drop notes (see priceMemory).
+const PRICE_MEMORY_MS = 24 * 60 * MS_PER_MINUTE;
 
 /** The wanted colour is recognised by name ("kahve" in "Koyu kahverengi") or by Zara's colour code ("700"). */
 function matchesColor(offer, watch) {
@@ -145,13 +147,28 @@ function delistedEvent(watch, otherColoursRemain) {
   };
 }
 
+/**
+ * The price a drop is measured against: the lowest price of the last PRICE_MEMORY_MS, not only the
+ * last run's. A price that bounces between two values (two Zara copies disagreeing) is then announced
+ * once, when it first goes lower, instead of on every other run.
+ */
+function priceMemory(offer, previous, now) {
+  if (previous === undefined) return { floor: undefined, lowestPrice: offer.price, lowestAt: now };
+  const remembered = Number.isFinite(previous.lowestPrice) && now - (previous.lowestAt ?? 0) < PRICE_MEMORY_MS;
+  const floor = remembered ? Math.min(previous.lowestPrice, previous.price) : previous.price;
+  return offer.price <= floor
+    ? { floor, lowestPrice: offer.price, lowestAt: now }
+    : { floor, lowestPrice: floor, lowestAt: remembered ? previous.lowestAt : now };
+}
+
 function evaluateOffer({ watch, offer, previous, now, remindMinutes, maxReminders, isWanted }) {
   const hitSizes = sizesAtTarget(offer, watch);
+  const { floor, lowestPrice, lowestAt } = priceMemory(offer, previous, now);
   if (hitSizes.length === 0) {
-    const dropped = previous !== undefined && offer.price < previous.price;
+    const dropped = floor !== undefined && offer.price < floor;
     return {
-      event: dropped ? priceDropEvent(watch, offer, previous.price, isWanted) : null,
-      record: { price: offer.price, hit: false, hitSizes: [], notifyCount: 0 },
+      event: dropped ? priceDropEvent(watch, offer, floor, isWanted) : null,
+      record: { price: offer.price, lowestPrice, lowestAt, hit: false, hitSizes: [], notifyCount: 0 },
     };
   }
 
@@ -166,6 +183,8 @@ function evaluateOffer({ watch, offer, previous, now, remindMinutes, maxReminder
     event: shouldNotify ? targetHitEvent(watch, offer, hitSizes, { isReminder: wasHit && !hasNewSize, isWanted }) : null,
     record: {
       price: offer.price,
+      lowestPrice,
+      lowestAt,
       hit: true,
       hitSizes,
       notifyCount: shouldNotify ? notifyCount + 1 : notifyCount,
@@ -194,7 +213,9 @@ export function evaluateWatch({ watch, offers, previous: savedState, now, remind
   // for a while: a source that stays broken must not keep a vanished product "listed" for good, which
   // would swallow the alarm of its real return.
   // A state saved before wantedSeenAt existed knows only when it was last checked.
-  const lastSeen = previous.wantedSeenAt ?? (previous.listed === true ? previous.checkedAt : undefined);
+  // A listing with no time at all (a hand-made or very old state) counts as seen now: the time limit
+  // then starts here instead of declaring it gone at the first incomplete run.
+  const lastSeen = previous.wantedSeenAt ?? (previous.listed === true ? previous.checkedAt ?? now : undefined);
   const wantedSeenAt = wanted.length > 0 ? now : lastSeen;
   const recentlySeen = now - (lastSeen ?? 0) < FORGET_HIT_AFTER_MS;
   const listed = wanted.length > 0 || (!complete && previous.listed === true && recentlySeen);
@@ -212,7 +233,8 @@ export function evaluateWatch({ watch, offers, previous: savedState, now, remind
   const nextOffers = {};
   for (const offer of followed) {
     const isWanted = wanted.includes(offer);
-    const previousRecord = previous.offers?.[offer.key];
+    const savedRecord = previous.offers?.[offer.key];
+    const previousRecord = savedRecord !== null && typeof savedRecord === 'object' ? savedRecord : undefined; // a damaged record starts afresh
     const { event, record } = evaluateOffer({
       watch,
       offer,
@@ -240,10 +262,10 @@ export function evaluateWatch({ watch, offers, previous: savedState, now, remind
  * complete cycles is its alert state cleared, so a genuine return alerts afresh.
  * In an incomplete cycle (some request failed) absence proves nothing and records are kept as is.
  */
-function rememberUnseen(previousOffers = {}, currentOffers, now, complete) {
+function rememberUnseen(previousOffers, currentOffers, now, complete) {
   return Object.fromEntries(
-    Object.entries(previousOffers)
-      .filter(([key]) => !(key in currentOffers))
+    Object.entries(previousOffers ?? {})
+      .filter(([key, record]) => !(key in currentOffers) && record !== null && typeof record === 'object')
       .map(([key, record]) => {
         if (!complete) return [key, record];
         const missingSince = record.missingSince ?? now;

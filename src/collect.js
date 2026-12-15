@@ -118,8 +118,9 @@ async function collectProductOffers(watch, client, store) {
   const pageOffers = page.status === 'fulfilled' ? page.value.offers : [];
   const searchOffers = search.status === 'fulfilled' ? search.value : [];
   const offers = mergeByKey([searchOffers, pageOffers]);
-  // With one signal down, "not listed" is not trustworthy: report an error instead of a false delisting.
-  if (failures.length > 0 && offers.length === 0) throw new Error(`Kısmi hata, sonuç güvenilir değil: ${failures[0]}`);
+  // With one signal down the check is partial, not blind: the working one still sees the coat come back.
+  // The warning marks the cycle incomplete, so a missing coat is not taken for a delisting (see
+  // evaluateWatch), and a source that stays broken is reported once as "partly working".
   return { offers, warnings: [...failures, ...(page.status === 'fulfilled' ? page.value.warnings : [])] };
 }
 

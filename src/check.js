@@ -3,6 +3,7 @@
 import { collectOffers } from './collect.js';
 import { evaluateWatch, matchesWatch } from './evaluate.js';
 import { DEGRADED_ALERT_AFTER_RUNS, evaluateHealth } from './health.js';
+import { normalizeSeoId } from './parse.js';
 import { formatTl } from './text.js';
 
 // Status notes whose loss costs nothing: they are retried next run and say nothing urgent.
@@ -37,10 +38,13 @@ async function deliver(events, notifier, { dryRun, remoteOnly = false }) {
   return undelivered;
 }
 
-async function checkWatch({ watch, previous, config, client, notifier, logger, now, dryRun }) {
+async function checkWatch({ watch, previous, config, client, notifier, logger, now, dryRun, coveredSeoIds = new Set() }) {
   let collected;
   try {
-    collected = await collectOffers(watch, client, config.store);
+    const found = await collectOffers(watch, client, config.store);
+    // A coat that a product watch already checked in this run is judged there (all its colours, the
+    // strict listing rules); judging it here too would ring every alarm twice.
+    collected = { ...found, offers: found.offers.filter((offer) => !coveredSeoIds.has(normalizeSeoId(offer.seoId))) };
   } catch (error) {
     const failure = `${watch.label}: ${error.message}`;
     return { watch, state: previous, events: [], errors: [failure], failure, warnings: [], summary: `${watch.label}: KONTROL EDİLEMEDİ` };
@@ -84,9 +88,14 @@ function rollBackLost(next, savedState, undelivered) {
   const offers = { ...next.offers };
   let { listed } = next;
   for (const event of undelivered) {
-    if (event.offerKey !== undefined) {
-      if (previous.offers?.[event.offerKey] === undefined) delete offers[event.offerKey];
-      else offers[event.offerKey] = previous.offers[event.offerKey];
+    const before = previous.offers?.[event.offerKey];
+    if (event.type === 'PRICE_DROP' && before !== undefined && offers[event.offerKey] !== undefined) {
+      // Only the price comparison is rolled back, so the note comes again. The buy-now state of this
+      // run stays as it is: had the coat sold out in this run, its restock must still ring.
+      offers[event.offerKey] = { ...offers[event.offerKey], price: before.price, lowestPrice: before.lowestPrice, lowestAt: before.lowestAt };
+    } else if (event.offerKey !== undefined) {
+      if (before === undefined) delete offers[event.offerKey];
+      else offers[event.offerKey] = before;
     }
     if (event.type === 'LISTED' || event.type === 'DELISTED') listed = previous.listed;
   }
@@ -111,13 +120,17 @@ function healthStateAfterDelivery(health, undelivered, previousHealth, failureTh
  *   errors: every problem of this run, for the log; uncheckedWatches: watches that could not be checked at all
  */
 export async function runCheck({ config, state, client, notifier, logger, now, dryRun = false }) {
-  const savedWatches = state.watches ?? {};
-  const savedHealth = state.health ?? {};
-  const results = await Promise.all(
-    config.watches.map((watch) =>
-      checkWatch({ watch, previous: savedWatches[watch.id], config, client, notifier, logger, now, dryRun }),
-    ),
-  );
+  const savedWatches = state?.watches ?? {};
+  const savedHealth = state?.health ?? {};
+  const check = (watch, coveredSeoIds) =>
+    checkWatch({ watch, previous: savedWatches[watch.id], config, client, notifier, logger, now, dryRun, coveredSeoIds });
+  // Product watches go first: a coat they could check is then left out of the searches. Should a
+  // product watch be blind in this run, the searches still judge its coat, so nothing is lost.
+  const productResults = await Promise.all(config.watches.filter((watch) => watch.type === 'product').map((watch) => check(watch)));
+  const coveredSeoIds = new Set(productResults.filter((result) => result.failure === null).map((result) => normalizeSeoId(result.watch.seoId)));
+  const searchResults = await Promise.all(config.watches.filter((watch) => watch.type !== 'product').map((watch) => check(watch, coveredSeoIds)));
+  const byId = new Map([...productResults, ...searchResults].map((result) => [result.watch.id, result]));
+  const results = config.watches.map((watch) => byId.get(watch.id));
 
   const errors = results.flatMap((result) => result.errors);
   for (const message of errors) await logger.warn(message);
@@ -138,20 +151,29 @@ export async function runCheck({ config, state, client, notifier, logger, now, d
   const undelivered = [...results.flatMap((result) => result.undelivered ?? []), ...undeliveredHealth];
   for (const event of undelivered) await logger.error(`Bildirim telefona ulaşmadı, sonraki kontrolde tekrar denenecek: ${event.title}`);
 
+  const events = [...results.flatMap((result) => result.events), ...health.events];
   const lostCritical = undelivered.some((event) => !isRoutineEvent(event));
+  const deliveredCritical = events.some((event) => !isRoutineEvent(event) && !undelivered.includes(event));
   const nextState = {
     watches: Object.fromEntries(results.filter((result) => result.state !== undefined).map((result) => [result.watch.id, result.state])),
     health: {
       ...healthStateAfterDelivery(health, undeliveredHealth, savedHealth, config.failureThreshold),
       // Runs in a row in which an alert that matters could not reach the phone (it is retried every run).
-      consecutiveLostRuns: lostCritical ? (savedHealth.consecutiveLostRuns ?? 0) + 1 : 0,
+      // It is cleared by an alert that matters getting through, or by a complete run with nothing lost.
+      // A run that could not check a watch, and so did not even try its pending alert, proves nothing
+      // about delivery: it neither adds nor clears.
+      consecutiveLostRuns: lostCritical
+        ? (savedHealth.consecutiveLostRuns ?? 0) + 1
+        : deliveredCritical || failures.length === 0
+          ? 0
+          : savedHealth.consecutiveLostRuns ?? 0,
     },
   };
 
   await logger.info(`Kontrol bitti: ${results.map((result) => result.summary).join(' | ')}`);
   return {
     nextState,
-    events: [...results.flatMap((result) => result.events), ...health.events],
+    events,
     errors,
     undelivered,
     uncheckedWatches: failures.length,

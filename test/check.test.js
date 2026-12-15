@@ -109,7 +109,7 @@ test('detects the relisting through search alone when the product page is blocke
   assert.equal(result.errors.length, 1, 'the blocked page is still reported as a problem');
 });
 
-test('treats "not found" as untrustworthy when one of the two signals is down', async () => {
+test('with one of the two signals down, "not found" is a partial check: no false delisting, still proof of life', async () => {
   const { zara, client } = createScriptedZara();
   const { sent, notifier } = createRecordingNotifier();
   zara.page = jsonResponse(403, 'Access Denied');
@@ -118,8 +118,10 @@ test('treats "not found" as untrustworthy when one of the two signals is down', 
   const result = await cycle({ client, notifier }, previous, 0);
 
   assert.deepEqual(sent, [], 'no false "delisted" alert');
-  assert.deepEqual(result.nextState.watches.hedef, previous.watches.hedef);
-  assert.equal(result.nextState.health.consecutiveFailures, 1);
+  assert.equal(result.nextState.watches.hedef.listed, true);
+  assert.equal(result.errors.length, 1, 'the broken source is still reported');
+  assert.equal(result.uncheckedWatches, 0, 'the working source still watches: no false DOWN');
+  assert.equal(result.nextState.health.consecutiveFailures, 0);
 });
 
 test('reports an error instead of "delisted" when the listed page cannot be parsed', async () => {
@@ -151,7 +153,7 @@ test('reports a page that answers with a different product instead of reading it
 
   assert.deepEqual(sent, []);
   assert.match(result.errors[0], /başka bir ürünü gösteriyor/);
-  assert.equal(result.uncheckedWatches, 1, 'the watch counts as not checked, so no proof of life is sent');
+  assert.equal(result.uncheckedWatches, 0, 'the reference search still watches the coat: a partial check, not a blind one');
 });
 
 test('a product id that Zara starts sending as a number still finds the product', async () => {
@@ -176,7 +178,8 @@ test('a block page served with status 410 is an error, never a delisting', async
 
   assert.deepEqual(sent, [], 'no false "delisted" message');
   assert.equal(result.nextState.watches.hedef.listed, true);
-  assert.equal(result.uncheckedWatches, 1);
+  assert.match(result.errors[0], /engelleme sayfası/);
+  assert.equal(result.uncheckedWatches, 0, 'the reference search still watches the coat');
 });
 
 /** A product page of the fixture product in the given colours, each at its own price (kuruş) and stock. */
