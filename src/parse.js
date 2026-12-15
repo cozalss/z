@@ -49,6 +49,33 @@ export function buildProductUrl(store, keyword, seoId, colorProductId) {
   return colorProductId ? `${base}?v1=${colorProductId}` : base;
 }
 
+const PHOTO_WIDTH = 750; // wide enough to recognise the coat on a phone, small enough to send in a second
+const ZARA_PHOTO_HOST = 'static.zara.net';
+
+/** Zara's photo addresses carry a {width} placeholder. Only https photos on Zara's own CDN are kept. */
+function photoUrl(template) {
+  if (typeof template !== 'string') return null;
+  const url = template.replace('{width}', String(PHOTO_WIDTH));
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' && parsed.hostname === ZARA_PHOTO_HOST ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The flat product shot ("-e1") shows the garment itself best; otherwise the first photo. */
+function pagePhoto(color) {
+  const images = (color.xmedia ?? []).filter((media) => media?.type === 'image');
+  const flat = images.find((media) => /-e1$/.test(media.name ?? ''));
+  return photoUrl((flat ?? images[0])?.url);
+}
+
+function cardPhoto(component) {
+  const image = (component.media ?? []).map((media) => media?.asset).find((asset) => asset?.type === 'image');
+  return photoUrl(image?.url);
+}
+
 /** Parses `<product-url>?ajax=true`. Returns one offer per colour, [] when no product is present. */
 export function parseProductPage(json, store) {
   const product = json?.product;
@@ -74,6 +101,7 @@ export function parseProductPage(json, store) {
         oldPrice: toLira(color.oldPrice),
         season: seasonOf(color.reference),
         url: buildProductUrl(store, keyword, seoId, color.productId),
+        imageUrl: pagePhoto(color),
         sizes: (color.sizes ?? []).map((size) => ({
           name: String(size.name ?? ''),
           availability: size.availability ?? 'unknown',
@@ -104,6 +132,7 @@ export function parseSearchGrid(json, store) {
         oldPrice: toLira(priceInfo?.previous?.value),
         season: seasonOf(component.identifier.reference),
         url: buildProductUrl(store, keyword, seoId, discernProductId),
+        imageUrl: cardPhoto(component),
         sizes: (component.sizes ?? []).map((size) => ({
           name: String(size.nomenclature?.name ?? ''),
           availability: size.availability ?? 'unknown',

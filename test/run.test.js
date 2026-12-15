@@ -123,3 +123,14 @@ test('an unreadable config exits 1 and hands nothing over, so the dead-man switc
     assert.equal(run.handedOver, '');
   }, '{ bozuk json');
 });
+
+test('the test notification reaches Telegram even when no sample product can be found', async () => {
+  await withProject(async (dir) => {
+    const run = await runWatcher(dir, { args: ['--test-notify'] });
+
+    assert.equal(run.code, 0);
+    assert.equal(run.telegram.length, 1);
+    assert.match(run.telegram[0], /test bildirimi/);
+    assert.equal(run.handedOver, '', 'a test is no check: the dead-man switch hears nothing');
+  });
+});

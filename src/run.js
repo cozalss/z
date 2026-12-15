@@ -8,13 +8,15 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { isRoutineEvent, judgeRun, runCheck } from './check.js';
+import { collectOffers } from './collect.js';
 import { loadConfig } from './config.js';
-import { PRIORITY } from './evaluate.js';
+import { PRIORITY, matchesWatch } from './evaluate.js';
 import { handOverPing, pingHealthcheck } from './healthcheck.js';
 import { acquireLock, refreshLock } from './lock.js';
 import { createLogger, toLogLine } from './logger.js';
 import { createNotifier } from './notify.js';
 import { loadState, saveState } from './state.js';
+import { formatTl } from './text.js';
 import { createZaraClient } from './zara-client.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -135,14 +137,37 @@ async function runDaemon(logger) {
   }
 }
 
-async function sendTestNotification({ notifier, logger }) {
+/**
+ * A real product on sale now, to show what an alarm looks like (photo, button). Null when none can be
+ * found: the test then goes without one, since a test that cannot reach Zara must still test the phone.
+ */
+async function sampleOffer({ config, client, logger }) {
+  for (const watch of config.watches.filter((candidate) => candidate.type === 'search')) {
+    try {
+      const { offers } = await collectOffers(watch, client, config.store);
+      const sample = offers.find((offer) => offer.imageUrl && matchesWatch(offer, watch));
+      if (sample) return sample;
+    } catch (error) {
+      await logger.warn(`Test için örnek ürün bulunamadı: ${error.message}`);
+    }
+  }
+  return null;
+}
+
+async function sendTestNotification(deps) {
+  const { notifier, logger } = deps;
+  const sample = await sampleOffer(deps);
   const { delivered, failed } = await notifier.send({
     type: 'TEST',
     priority: PRIORITY.MAX,
     tags: ['white_check_mark'],
     title: 'Zara takip: test bildirimi',
-    message: 'Bu bildirimi görüyorsan sistem sana ulaşabiliyor. Gerçek alarm da böyle gelecek.',
-    url: TEST_URL,
+    message: [
+      'Bu bildirimi görüyorsan sistem sana ulaşabiliyor. Gerçek alarm da böyle gelecek.',
+      ...(sample ? [`Örnek (alarm değil): ${sample.name}, ${sample.color}, ${formatTl(sample.price)}`] : []),
+    ].join('\n'),
+    url: sample?.url ?? TEST_URL,
+    imageUrl: sample?.imageUrl ?? null,
   });
   if (!notifier.hasRemoteChannel) await logger.warn('Telefona bildirim kanalı bağlı değil; yalnızca bu bilgisayarda denendi.');
   const allWorked = delivered && failed.length === 0;

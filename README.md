@@ -70,6 +70,10 @@ Ne zaman ne olur:
   geç gösterdiği için "kayıt kaydedildi mi" kontrolü yanlış DOWN ürettiğinden kaldırıldı; gerçekten
   kaybolan bir kayıt bir sonraki çalışmada "uzun ara" olarak görünür.
 - İki kontrol arası 60 dakikayı aşarsa "... çalışmadı" uyarısı gelir.
+- Ürünle ilgili alarmlar Telegram'a **ürün fotoğrafıyla** gelir. Fotoğraf Zara'dan indirilemez ya da
+  Telegram kabul etmezse alarm aynı metin ve düğmeyle yazılı olarak gider; fotoğraf alarmı hiçbir zaman engellemez.
+- **Test bildirimi:** Actions → Takip → Run workflow → "test_notify" işaretlenirse, izlenen kabanlardan birinin
+  fotoğrafıyla örnek bir bildirim gelir (kontrol yapılmaz).
 
 Aynı anda hem burada hem Windows'ta çalıştırırsan her alarm iki kez gelir.
 

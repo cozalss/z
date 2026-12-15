@@ -8,7 +8,7 @@ const GONE_STATUSES = new Set([404, 410]);
 const REQUEST_ATTEMPTS = 2;
 const RETRY_DELAY_MS = 1_500;
 // Zara's CDN rejects requests without a browser-like User-Agent (403).
-const DEFAULT_USER_AGENT =
+export const BROWSER_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 export class ZaraHttpError extends Error {
@@ -49,7 +49,7 @@ export function createZaraClient({
   store,
   fetchImpl = fetch,
   timeoutMs = DEFAULT_TIMEOUT_MS,
-  userAgent = DEFAULT_USER_AGENT,
+  userAgent = BROWSER_USER_AGENT,
   retryDelayMs = RETRY_DELAY_MS,
 }) {
   /** One request, retried once on a network error, a timeout, 429 or 5xx. */

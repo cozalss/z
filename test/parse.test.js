@@ -145,3 +145,23 @@ test('a product link survives characters outside the basic range', async () => {
 
   assert.equal(buildProductUrl(STORE, 'kaban-😀', '06318023'), 'https://www.zara.com/tr/tr/kaban-%F0%9F%98%80-p06318023.html');
 });
+
+test('picks the product photo: the flat shot on a product page, the grid photo on a search card, Zara\'s CDN only', () => {
+  const page = structuredClone(fixture('page-listed.json'));
+  const image = (name, url = `https://static.zara.net/assets/public/x/${name}/${name}.jpg?ts=1&w={width}`) => ({ type: 'image', kind: 'other', name, url });
+  page.product.detail.colors[0].xmedia = [image('06318023700-p'), { type: 'video', name: '06318023700-e1', url: 'https://static.zara.net/v.mp4' }, image('06318023700-e1')];
+  assert.equal(parseProductPage(page, STORE)[0].imageUrl, 'https://static.zara.net/assets/public/x/06318023700-e1/06318023700-e1.jpg?ts=1&w=750');
+
+  page.product.detail.colors[0].xmedia = [image('06318023700-p')];
+  assert.match(parseProductPage(page, STORE)[0].imageUrl, /06318023700-p\.jpg\?ts=1&w=750$/, 'no flat shot: the first photo');
+
+  page.product.detail.colors[0].xmedia = [image('a', 'https://evil.example/a.jpg?w={width}')];
+  assert.equal(parseProductPage(page, STORE)[0].imageUrl, null, 'a photo outside Zara\'s CDN is dropped');
+  delete page.product.detail.colors[0].xmedia;
+  assert.equal(parseProductPage(page, STORE)[0].imageUrl, null);
+
+  const grid = structuredClone(fixture('search-ref.json'));
+  const card = Object.values(grid.components)[0];
+  card.media = [{ asset: { type: 'video', url: 'https://static.zara.net/v.mp4' } }, { asset: { type: 'image', url: 'https://static.zara.net/assets/public/y/c-p/c-p.jpg?ts=2&w={width}' } }];
+  assert.equal(parseSearchGrid(grid, STORE)[0].imageUrl, 'https://static.zara.net/assets/public/y/c-p/c-p.jpg?ts=2&w=750');
+});

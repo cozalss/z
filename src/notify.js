@@ -5,6 +5,8 @@ import { execFile } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { BROWSER_USER_AGENT } from './zara-client.js';
+
 const HTTP_TIMEOUT_MS = 10_000;
 // Four attempts with a doubling wait (2, 4, 8 s): a Telegram blip of a quarter minute loses nothing.
 const HTTP_ATTEMPTS = 4;
@@ -18,6 +20,10 @@ const PUSHOVER_URL = 'https://api.pushover.net/1/messages.json';
 const TELEGRAM_API = 'https://api.telegram.org';
 const TELEGRAM_SILENT_MAX_PRIORITY = 2; // heartbeats arrive without sound
 const TELEGRAM_BAD_REQUEST = 400;
+const TELEGRAM_CAPTION_MAX_LENGTH = 1024; // a longer text cannot ride under a photo: it goes as a plain message
+const ZARA_PHOTO_PREFIX = 'https://static.zara.net/';
+const PHOTO_TIMEOUT_MS = 8_000;
+const PHOTO_MAX_BYTES = 5 * 1024 * 1024; // Telegram takes photos up to 10 MB
 // Pushover "emergency" keeps ringing every RETRY seconds until acknowledged, for up to EXPIRE seconds.
 const PUSHOVER_EMERGENCY = Object.freeze({ priority: 2, retry: 30, expire: 3600 });
 const PUSHOVER_PRIORITY_BY_EVENT = Object.freeze({ 5: 2, 4: 1, 3: 0, 2: -1, 1: -2 });
@@ -94,16 +100,65 @@ function postToNtfy({ ntfy, event, fetchImpl, retryDelayMs }) {
   return postWithRetry(fetchImpl, ntfy.server, { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, 'ntfy', retryDelayMs);
 }
 
+const openButton = (url) => ({ inline_keyboard: [[{ text: "Zara'da aç", url }]] });
+
+/**
+ * Fetches the product photo from Zara's CDN ourselves (Telegram's own fetcher may be turned away by it),
+ * so it can be uploaded. Anything unexpected throws: the caller then sends the alert without a photo.
+ */
+async function downloadPhoto(fetchImpl, imageUrl) {
+  const response = await fetchImpl(imageUrl, {
+    headers: { 'User-Agent': BROWSER_USER_AGENT, Referer: ZARA_URL_PREFIX },
+    signal: AbortSignal.timeout(PHOTO_TIMEOUT_MS),
+  });
+  if (!response.ok) throw new Error(`fotoğraf HTTP ${response.status}`);
+  const type = response.headers?.get?.('content-type') ?? '';
+  if (!type.startsWith('image/')) throw new Error(`fotoğraf değil: ${type || 'türü yok'}`);
+  const bytes = await response.arrayBuffer();
+  if (bytes.byteLength === 0 || bytes.byteLength > PHOTO_MAX_BYTES) throw new Error(`fotoğraf boyutu uygun değil: ${bytes.byteLength} bayt`);
+  return new Blob([bytes], { type });
+}
+
+/** One attempt only: on any failure the alert goes as a text message, which has the full retry policy. */
+async function sendTelegramPhoto({ telegram, event, caption, silent, fetchImpl }) {
+  const form = new FormData();
+  form.set('chat_id', String(telegram.chatId));
+  form.set('caption', caption);
+  form.set('disable_notification', String(silent));
+  if (event.url) form.set('reply_markup', JSON.stringify(openButton(event.url)));
+  form.set('photo', await downloadPhoto(fetchImpl, event.imageUrl), 'urun.jpg');
+  const response = await fetchImpl(`${TELEGRAM_API}/bot${telegram.token}/sendPhoto`, {
+    method: 'POST',
+    body: form,
+    signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+  });
+  const refusal = response.ok ? await telegramRefusal(response) : `HTTP ${response.status}`;
+  if (refusal !== null) throw new Error(`Telegram fotoğrafı almadı: ${refusal}`);
+}
+
+const hasZaraPhoto = (event) => typeof event.imageUrl === 'string' && event.imageUrl.startsWith(ZARA_PHOTO_PREFIX);
+
 /** Sends through the shopper's own Telegram bot. The token is part of the URL, so it is never logged. */
-async function postToTelegram({ telegram, event, fetchImpl, retryDelayMs }) {
+async function postToTelegram({ telegram, event, fetchImpl, retryDelayMs, logger }) {
   const url = `${TELEGRAM_API}/bot${telegram.token}/sendMessage`;
   const send = (body) =>
     postWithRetry(fetchImpl, url, { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, 'Telegram', retryDelayMs, telegramRefusal);
   const text = `${event.title}\n\n${event.message}`;
-  const plain = { chat_id: telegram.chatId, text, disable_notification: event.priority <= TELEGRAM_SILENT_MAX_PRIORITY };
+  const silent = event.priority <= TELEGRAM_SILENT_MAX_PRIORITY;
+  if (hasZaraPhoto(event) && text.length <= TELEGRAM_CAPTION_MAX_LENGTH) {
+    try {
+      await sendTelegramPhoto({ telegram, event, caption: text, silent, fetchImpl });
+      return;
+    } catch (error) {
+      // The photo is a nicety; the alert is not. (Should Telegram have shown the photo yet the answer got
+      // lost, the alert arrives twice: better than not at all.)
+      await logger?.warn?.(`Fotoğraflı bildirim olmadı, yazılı gönderiliyor: ${error.message}`);
+    }
+  }
+  const plain = { chat_id: telegram.chatId, text, disable_notification: silent };
   if (!event.url) return send(plain);
   try {
-    await send({ ...plain, reply_markup: { inline_keyboard: [[{ text: "Zara'da aç", url: event.url }]] } });
+    await send({ ...plain, reply_markup: openButton(event.url) });
   } catch (error) {
     // Telegram refuses the whole message when it dislikes the button (e.g. its URL): the alert itself
     // must still arrive, so it goes again without the button, the link in the text.
@@ -173,7 +228,7 @@ export function createNotifier({
   function remoteChannelsFor(event) {
     const channels = [];
     if (notify.telegram.enabled) {
-      channels.push({ name: 'telegram', remote: true, run: () => postToTelegram({ telegram: notify.telegram, event, fetchImpl, retryDelayMs }) });
+      channels.push({ name: 'telegram', remote: true, run: () => postToTelegram({ telegram: notify.telegram, event, fetchImpl, retryDelayMs, logger }) });
     }
     if (notify.ntfy.enabled) channels.push({ name: 'ntfy', remote: true, run: () => postToNtfy({ ntfy: notify.ntfy, event, fetchImpl, retryDelayMs }) });
     if (notify.pushover.enabled) {

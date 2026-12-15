@@ -452,3 +452,87 @@ test('when Telegram refuses the button, the alert goes again without it, the lin
   assert.equal(requests.length, 2);
   assert.match(requests[1].text, /https:\/\/www\.zara\.com\/tr\/$/);
 });
+
+const PHOTO_URL = 'https://static.zara.net/assets/public/aa/bb/06318023700-e1/06318023700-e1.jpg?ts=1&w=750';
+const TELEGRAM_ON = { ntfy: { enabled: false }, telegram: { enabled: true, token: '123456:abc', chatId: '42' } };
+const photoAnswer = (overrides = {}) => ({
+  ok: true,
+  status: 200,
+  headers: new Headers({ 'content-type': 'image/jpeg' }),
+  arrayBuffer: async () => new Uint8Array([0xff, 0xd8, 0xff, 0xd9]).buffer,
+  ...overrides,
+});
+const telegramOk = { ok: true, status: 200, text: async () => '{"ok":true}' };
+
+/** A fake network: Zara's CDN answers `photo`, Telegram's sendPhoto answers `sendPhoto`, sendMessage is accepted. */
+function photoNetwork({ photo = photoAnswer(), sendPhoto = telegramOk } = {}) {
+  const requests = [];
+  const fetchImpl = async (url, options = {}) => {
+    requests.push({ url, options });
+    if (url.startsWith('https://static.zara.net/')) return typeof photo === 'function' ? photo() : photo;
+    if (url.endsWith('/sendPhoto')) return sendPhoto;
+    return telegramOk;
+  };
+  return { requests, fetchImpl, paths: () => requests.map((request) => new URL(request.url).pathname.split('/').pop()) };
+}
+
+test('an alert with a product photo arrives as a photo, with its text, button and sound', async () => {
+  const network = photoNetwork();
+  const notifier = createNotifier({ notify: notifySettings(TELEGRAM_ON), logger: silentLogger, fetchImpl: network.fetchImpl, retryDelayMs: 0 });
+
+  const result = await notifier.send({ ...EVENT, imageUrl: PHOTO_URL });
+
+  assert.equal(result.delivered, true);
+  assert.deepEqual(network.paths(), ['06318023700-e1.jpg', 'sendPhoto']);
+  assert.match(network.requests[0].options.headers['User-Agent'], /Mozilla/, 'Zara\'s CDN wants a browser User-Agent');
+  const form = network.requests[1].options.body;
+  assert.equal(network.requests[1].url, 'https://api.telegram.org/bot123456:abc/sendPhoto');
+  assert.equal(form.get('chat_id'), '42');
+  assert.equal(form.get('caption'), 'Başlık İ\n\nMesaj');
+  assert.equal(form.get('disable_notification'), 'false');
+  assert.deepEqual(JSON.parse(form.get('reply_markup')), { inline_keyboard: [[{ text: "Zara'da aç", url: EVENT.url }]] });
+  assert.equal(form.get('photo').size, 4);
+  assert.equal(form.get('photo').type, 'image/jpeg');
+});
+
+test('whatever goes wrong with the photo, the alert still arrives as text', async () => {
+  const cases = {
+    'the CDN refuses the photo': { photo: photoAnswer({ ok: false, status: 403 }) },
+    'the CDN answers a web page': { photo: photoAnswer({ headers: new Headers({ 'content-type': 'text/html' }) }) },
+    'the photo is empty': { photo: photoAnswer({ arrayBuffer: async () => new ArrayBuffer(0) }) },
+    'the CDN cannot be reached': { photo: () => { throw new Error('ECONNRESET'); } },
+    'Telegram rejects the photo': { sendPhoto: { ok: false, status: 400, text: async () => '{"ok":false}' } },
+    'Telegram says ok:false': { sendPhoto: { ok: true, status: 200, text: async () => '{"ok":false,"description":"bad"}' } },
+  };
+  for (const [name, setup] of Object.entries(cases)) {
+    const network = photoNetwork(setup);
+    const warnings = [];
+    const logger = { ...silentLogger, warn: async (message) => { warnings.push(message); } };
+    const notifier = createNotifier({ notify: notifySettings(TELEGRAM_ON), logger, fetchImpl: network.fetchImpl, retryDelayMs: 0 });
+
+    const result = await notifier.send({ ...EVENT, imageUrl: PHOTO_URL });
+
+    assert.equal(result.delivered, true, name);
+    assert.equal(network.paths().at(-1), 'sendMessage', name);
+    const body = JSON.parse(network.requests.at(-1).options.body);
+    assert.equal(body.text, 'Başlık İ\n\nMesaj', name);
+    assert.deepEqual(body.reply_markup, { inline_keyboard: [[{ text: "Zara'da aç", url: EVENT.url }]] }, name);
+    assert.equal(warnings.length, 1, `${name}: the fallback is logged`);
+  }
+});
+
+test('a photo is not tried for a text too long for a caption, nor from outside Zara\'s CDN', async () => {
+  for (const event of [
+    { ...EVENT, imageUrl: PHOTO_URL, message: 'x'.repeat(1100) },
+    { ...EVENT, imageUrl: 'https://static.zara.net.evil.example/a.jpg' },
+    { ...EVENT, imageUrl: 'http://static.zara.net/a.jpg' },
+    { ...EVENT, imageUrl: null },
+  ]) {
+    const network = photoNetwork();
+    const notifier = createNotifier({ notify: notifySettings(TELEGRAM_ON), logger: silentLogger, fetchImpl: network.fetchImpl, retryDelayMs: 0 });
+
+    await notifier.send(event);
+
+    assert.deepEqual(network.paths(), ['sendMessage'], String(event.imageUrl));
+  }
+});

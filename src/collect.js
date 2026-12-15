@@ -41,6 +41,7 @@ function combineCopies(first, second) {
     ...first,
     price: cheaper.price,
     oldPrice: cheaper.oldPrice ?? first.oldPrice ?? second.oldPrice,
+    imageUrl: first.imageUrl ?? second.imageUrl ?? null,
     sizes: combineSizes(first.sizes, second.sizes),
   };
 }

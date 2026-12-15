@@ -69,6 +69,7 @@ function targetHitEvent(watch, offer, hitSizes, { isReminder, isWanted }) {
     title: `${isReminder ? 'HATIRLATMA: ' : ''}${isWanted ? '' : 'BAŞKA RENK, '}HEDEF FİYAT! ${formatTl(price)} - ${offer.name}`,
     message: (isWanted ? lines : [...lines, OTHER_COLOUR_NOTE]).join('\n'),
     url: offer.url,
+    imageUrl: offer.imageUrl ?? null,
     opensPage: isWanted && !isReminder, // open the product page on the PC once, not on every reminder
   };
 }
@@ -83,6 +84,7 @@ function priceDropEvent(watch, offer, previousPrice, isWanted) {
     title: `Fiyat düştü: ${formatTl(previousPrice)} -> ${formatTl(offer.price)} - ${offer.name}`,
     message: [describeOffer(offer), `Hedef: ${formatTl(watch.targetPrice)} ve altı.`, ...(isWanted ? [] : [OTHER_COLOUR_NOTE])].join('\n'),
     url: offer.url,
+    imageUrl: offer.imageUrl ?? null,
   };
 }
 
@@ -97,6 +99,7 @@ function otherColourEvent(watch, offer) {
     title: `Başka renkte satışta: ${watch.label}`,
     message: `${describeOffer(offer)}\n${OTHER_COLOUR_NOTE}`,
     url: offer.url,
+    imageUrl: offer.imageUrl ?? null,
   };
 }
 
@@ -109,6 +112,7 @@ function listedEvent(watch, offers) {
     title: `ÜRÜN SATIŞTA: ${watch.label}`,
     message: `Ürün Zara'da yeniden listelendi.\n${offers.map(describeOffer).join('\n')}`,
     url: offers[0].url,
+    imageUrl: offers[0].imageUrl ?? null,
     opensPage: true,
   };
 }
@@ -123,6 +127,7 @@ function firstSightEvent(watch, offers) {
     title: `Ürün şu an satışta: ${watch.label}`,
     message: `İlk kontrolde ürün Zara'da satışta görüldü.\n${offers.map(describeOffer).join('\n')}`,
     url: offers[0].url,
+    imageUrl: offers[0].imageUrl ?? null,
   };
 }
 

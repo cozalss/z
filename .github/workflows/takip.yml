@@ -12,6 +12,10 @@ on:
         description: 'Sadece dene: Zara erisimini kontrol et, bildirim gonderme'
         type: boolean
         default: false
+      test_notify:
+        description: 'Telegram a ornek urun fotografli test bildirimi gonder (kontrol yapmaz)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -51,6 +55,7 @@ jobs:
         timeout-minutes: 5 # a hung run must end well inside the dead-man switch's grace time
         env:
           DRY_RUN: ${{ inputs.dry_run }}
+          TEST_NOTIFY: ${{ inputs.test_notify }}
           ZARA_DEFER_PING: 'true' # the ping waits for the last step, after the state is saved
           ZARA_TELEGRAM_TOKEN: ${{ secrets.ZARA_TELEGRAM_TOKEN }}
           ZARA_TELEGRAM_CHAT_ID: ${{ secrets.ZARA_TELEGRAM_CHAT_ID }}
@@ -63,6 +68,10 @@ jobs:
           if [ -z "$ZARA_TELEGRAM_TOKEN" ] || [ -z "$ZARA_TELEGRAM_CHAT_ID" ]; then
             echo "::error::ZARA_TELEGRAM_TOKEN / ZARA_TELEGRAM_CHAT_ID secrets are missing: alerts could not be delivered."
             exit 1
+          fi
+          if [ "$TEST_NOTIFY" = "true" ]; then
+            node src/run.js --test-notify
+            exit $?
           fi
           node src/run.js
 

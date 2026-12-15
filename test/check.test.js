@@ -643,3 +643,17 @@ test('a state saved before the "last seen" field existed keeps a listing through
 
   assert.ok(!typesOf(sent).includes('DELISTED'));
 });
+
+test('a buy-now alarm carries the product photo, also when the page and the search card are merged', async () => {
+  const { zara, client } = createScriptedZara(TARGET_800);
+  const { sent, notifier } = createRecordingNotifier();
+  const page = pageWithColours([{ id: '700', name: 'Kahverengi', kurus: 62000 }]);
+  page.product.detail.colors[0].xmedia = [{ type: 'image', name: '06318023700-e1', url: 'https://static.zara.net/p/06318023700-e1.jpg?w={width}' }];
+  zara.page = jsonResponse(200, page);
+  zara.search = jsonResponse(200, searchCard({ kurus: 62000 }));
+
+  await cycle({ client, notifier }, { watches: { hedef: { listed: true, offers: {} } }, health: { lastHeartbeatAt: START } }, 0, TARGET_800);
+
+  assert.deepEqual(typesOf(sent), ['TARGET_HIT']);
+  assert.equal(sent[0].imageUrl, 'https://static.zara.net/p/06318023700-e1.jpg?w=750');
+});
