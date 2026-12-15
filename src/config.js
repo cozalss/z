@@ -74,7 +74,7 @@ function validateNotify(notify = {}) {
   const ntfy = notify.ntfy ?? { enabled: false };
   if (ntfy.enabled) {
     requireString(ntfy.topic, 'notify.ntfy.topic');
-    const server = new URL(requireString(ntfy.server, 'notify.ntfy.server'));
+    const server = parseUrl(requireString(ntfy.server, 'notify.ntfy.server'), 'notify.ntfy.server');
     if (server.protocol !== 'https:') fail('notify.ntfy.server https olmalı');
   }
   const telegram = notify.telegram ?? { enabled: false };
@@ -98,9 +98,17 @@ function validateNotify(notify = {}) {
   };
 }
 
+function parseUrl(value, field) {
+  try {
+    return new URL(value);
+  } catch {
+    return fail(`${field} geçerli bir adres olmalı (https://...)`);
+  }
+}
+
 function validateHealthcheckUrl(value) {
   if (value === undefined || value === null || value === '') return null;
-  const url = new URL(requireString(value, 'healthcheckUrl'));
+  const url = parseUrl(requireString(value, 'healthcheckUrl'), 'healthcheckUrl');
   if (url.protocol !== 'https:') fail('healthcheckUrl https olmalı');
   return url.toString();
 }
@@ -146,7 +154,7 @@ async function readJsonFile(path, { optional = false } = {}) {
     throw new Error(`Ayar dosyası okunamadı (${path}): ${error.message}`);
   }
   try {
-    return JSON.parse(text);
+    return JSON.parse(text.replace(/^\uFEFF/, '')); // Windows editors may add a byte order mark
   } catch (error) {
     throw new Error(`Ayar dosyası geçerli JSON değil (${path}): ${error.message}`);
   }

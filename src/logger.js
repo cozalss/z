@@ -15,7 +15,7 @@ async function trimIfTooLarge(path) {
  * GitHub Actions a log line starting with "::" is read as a workflow command.
  */
 export function toLogLine(message) {
-  return String(message).replace(/\r?\n/g, ' | ');
+  return String(message).replace(/\r\n|\r|\n/g, ' | '); // a lone CR also ends a line for some readers
 }
 
 /** Logs to stdout and, when a path is given, to a size-capped log file. */

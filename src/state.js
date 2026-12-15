@@ -35,7 +35,7 @@ export async function loadState(path) {
   }
 
   try {
-    return { state: sanitizeState(JSON.parse(text)), warning: null };
+    return { state: sanitizeState(JSON.parse(text.replace(/^\uFEFF/, ''))), warning: null }; // a hand edit may add a BOM
   } catch {
     const backupPath = `${path}.bozuk-${Date.now()}`;
     await rename(path, backupPath);

@@ -47,7 +47,7 @@ async function main() {
     return;
   }
 
-  const existing = await readFile(LOCAL_CONFIG_PATH, 'utf8').then(JSON.parse, () => ({}));
+  const existing = await readFile(LOCAL_CONFIG_PATH, 'utf8').then((text) => JSON.parse(text.replace(/^\uFEFF/, '')), () => ({}));
   const updated = { ...existing, notify: { ...existing.notify, telegram: { enabled: true, token, chatId: String(chat.id) } } };
   await writeFile(LOCAL_CONFIG_PATH, `${JSON.stringify(updated, null, 2)}\n`, 'utf8');
 

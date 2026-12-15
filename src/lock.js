@@ -37,8 +37,21 @@ async function writeLock(path, pid, now) {
   await writeFile(path, JSON.stringify({ pid, updatedAt: now }), 'utf8');
 }
 
+/** Creates the lock only if there is none: of two watchers starting at once, exactly one succeeds. */
+async function createLock(path, pid, now) {
+  await mkdir(dirname(path), { recursive: true });
+  try {
+    await writeFile(path, JSON.stringify({ pid, updatedAt: now }), { encoding: 'utf8', flag: 'wx' });
+    return true;
+  } catch (error) {
+    if (error.code === 'EEXIST') return false;
+    throw error;
+  }
+}
+
 /** @returns {Promise<{ acquired: boolean, ownerPid: number }>} */
 export async function acquireLock(path, { pid = process.pid, now = Date.now(), isAlive = isProcessAlive } = {}) {
+  if (await createLock(path, pid, now)) return { acquired: true, ownerPid: pid };
   const lock = await readLock(path);
   const heldByOther = lock !== null && lock.pid !== pid && isAlive(lock.pid) && now - lock.updatedAt < LOCK_STALE_MS;
   if (heldByOther) return { acquired: false, ownerPid: lock.pid };
