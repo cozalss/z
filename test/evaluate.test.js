@@ -225,3 +225,31 @@ test('tags offer alerts with the offer they belong to', () => {
 
   assert.equal(events[0].offerKey, '06318023:700');
 });
+
+const DISCOUNT_WATCH = { ...PRODUCT_WATCH, targetPrice: 3689, anyDiscount: true };
+const pricedAt = (price, availability) => makeOffer({ price, sizes: [{ name: 'M', availability, price }] });
+
+test('an any-discount watch is silent at full price, then reports a sold-out markdown and its restock', () => {
+  const first = run([pricedAt(3690, 'in_stock')], { listed: true, offers: {} }, NOW, DISCOUNT_WATCH);
+  const markdown = run([pricedAt(2590, 'out_of_stock')], first.next, NOW + MINUTE, DISCOUNT_WATCH);
+  const restock = run([pricedAt(2590, 'in_stock')], markdown.next, NOW + 2 * MINUTE, DISCOUNT_WATCH);
+
+  assert.deepEqual(first.events, []);
+  assert.deepEqual(markdown.events.map((event) => event.type), ['PRICE_DROP']);
+  assert.match(markdown.events[0].message, /hiçbir beden stokta yok/);
+  assert.deepEqual(restock.events.map((event) => event.type), ['TARGET_HIT']);
+  assert.match(restock.events[0].title, /^İNDİRİMDE!/);
+});
+
+test('an any-discount watch reports every further markdown once and sends no reminders', () => {
+  const first = run([pricedAt(2590, 'in_stock')], { listed: true, offers: {} }, NOW, DISCOUNT_WATCH);
+  const later = run([pricedAt(2590, 'in_stock')], first.next, NOW + 45 * MINUTE, DISCOUNT_WATCH);
+  const second = run([pricedAt(1790, 'in_stock')], later.next, NOW + 46 * MINUTE, DISCOUNT_WATCH);
+  const same = run([pricedAt(1790, 'in_stock')], second.next, NOW + 47 * MINUTE, DISCOUNT_WATCH);
+
+  assert.deepEqual(first.events.map((event) => event.type), ['TARGET_HIT']);
+  assert.deepEqual(later.events, []);
+  assert.deepEqual(second.events.map((event) => event.type), ['PRICE_DROP']);
+  assert.match(second.events[0].message, /Stokta olan beden: M/);
+  assert.deepEqual(same.events, []);
+});

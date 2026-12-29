@@ -55,12 +55,24 @@ function priceOfHit(offer, hitSizes) {
   return prices.length > 0 ? Math.min(...prices) : offer.price;
 }
 
+/** What the price is judged against; an "any discount" watch has no real target to quote. */
+function goalLine(watch) {
+  return watch.anyDiscount ? 'Bu ürün için her indirim haber verilir.' : `Hedef: ${formatTl(watch.targetPrice)} ve altı.`;
+}
+
+/** An "any discount" note must say whether the coat can be bought: these coats are often sold out. */
+function stockLines(watch, offer) {
+  if (!watch.anyDiscount || offer.sizes.length === 0) return [];
+  const buyable = offer.sizes.filter((size) => isBuyable(size.availability)).map((size) => size.name);
+  return [buyable.length > 0 ? `Stokta olan beden: ${buyable.join(', ')}` : 'Şu an hiçbir beden stokta yok. İndirimli stok gelirse ayrıca haber verilir.'];
+}
+
 function targetHitEvent(watch, offer, hitSizes, { isReminder, isWanted }) {
   const price = priceOfHit(offer, hitSizes);
   const lines = [
     describeOffer({ ...offer, price }),
     `Alınabilir beden: ${hitSizes.join(', ')}`,
-    `Hedef: ${formatTl(watch.targetPrice)} ve altı. Hemen satın al, sepet stok ayırmaz.`,
+    `${goalLine(watch)} Hemen satın al, sepet stok ayırmaz.`,
   ];
   return {
     type: 'TARGET_HIT',
@@ -68,7 +80,7 @@ function targetHitEvent(watch, offer, hitSizes, { isReminder, isWanted }) {
     offerKey: offer.key,
     priority: isWanted ? PRIORITY.MAX : PRIORITY.HIGH,
     tags: ['rotating_light', 'shopping_bags'],
-    title: `${isReminder ? 'HATIRLATMA: ' : ''}${isWanted ? '' : 'BAŞKA RENK, '}HEDEF FİYAT! ${formatTl(price)} - ${offer.name}`,
+    title: `${isReminder ? 'HATIRLATMA: ' : ''}${isWanted ? '' : 'BAŞKA RENK, '}${watch.anyDiscount ? 'İNDİRİMDE' : 'HEDEF FİYAT'}! ${formatTl(price)} - ${offer.name}`,
     message: (isWanted ? lines : [...lines, OTHER_COLOUR_NOTE]).join('\n'),
     url: offer.url,
     imageUrl: offer.imageUrl ?? null,
@@ -84,7 +96,7 @@ function priceDropEvent(watch, offer, previousPrice, isWanted) {
     priority: watch.type === 'product' && isWanted ? PRIORITY.HIGH : PRIORITY.NORMAL,
     tags: ['chart_with_downwards_trend'],
     title: `Fiyat düştü: ${formatTl(previousPrice)} -> ${formatTl(offer.price)} - ${offer.name}`,
-    message: [describeOffer(offer), `Hedef: ${formatTl(watch.targetPrice)} ve altı.`, ...(isWanted ? [] : [OTHER_COLOUR_NOTE])].join('\n'),
+    message: [describeOffer(offer), goalLine(watch), ...stockLines(watch, offer), ...(isWanted ? [] : [OTHER_COLOUR_NOTE])].join('\n'),
     url: offer.url,
     imageUrl: offer.imageUrl ?? null,
   };
@@ -164,8 +176,8 @@ function priceMemory(offer, previous, now) {
 function evaluateOffer({ watch, offer, previous, now, remindMinutes, maxReminders, isWanted }) {
   const hitSizes = sizesAtTarget(offer, watch);
   const { floor, lowestPrice, lowestAt } = priceMemory(offer, previous, now);
+  const dropped = floor !== undefined && offer.price < floor;
   if (hitSizes.length === 0) {
-    const dropped = floor !== undefined && offer.price < floor;
     return {
       event: dropped ? priceDropEvent(watch, offer, floor, isWanted) : null,
       record: { price: offer.price, lowestPrice, lowestAt, hit: false, hitSizes: [], notifyCount: 0 },
@@ -182,9 +194,11 @@ function evaluateOffer({ watch, offer, previous, now, remindMinutes, maxReminder
   const reminderDue =
     wasHit && notifyCount <= maxReminders && now - (previous.lastNotifiedAt ?? 0) >= remindMinutes * MS_PER_MINUTE;
   const shouldNotify = !wasHit || hasNewSize || reminderDue;
+  // An "any discount" coat is a hit from its first markdown on: the next markdown is news of its own.
+  const furtherDrop = watch.anyDiscount === true && dropped ? priceDropEvent(watch, offer, floor, isWanted) : null;
 
   return {
-    event: shouldNotify ? targetHitEvent(watch, offer, hitSizes, { isReminder: wasHit && !hasNewSize, isWanted }) : null,
+    event: shouldNotify ? targetHitEvent(watch, offer, hitSizes, { isReminder: wasHit && !hasNewSize, isWanted }) : furtherDrop,
     record: {
       price: offer.price,
       lowestPrice,
@@ -246,7 +260,8 @@ export function evaluateWatch({ watch, offers, previous: savedState, now, remind
       previous: previousRecord,
       now,
       remindMinutes,
-      maxReminders: isWanted ? maxReminders : 0, // another colour is worth one alert, not a series of reminders
+      // Another colour, or a coat followed for any discount, is worth one alert, not a series of reminders.
+      maxReminders: isWanted && !watch.anyDiscount ? maxReminders : 0,
       isWanted,
     });
     if (event) events.push(event);

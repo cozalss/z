@@ -53,6 +53,111 @@
       ],
       "sizes": [],
       "targetPrice": 800
+    },
+    {
+      "id": "urun-4391-706",
+      "type": "product",
+      "label": "Kısa Suni Kürk Kaban, çikolata 4391/706",
+      "seoId": "04391706",
+      "ref": "4391/706",
+      "slug": "suni-kurk-kisa-kaban",
+      "section": "WOMAN",
+      "colorIds": [
+        "717"
+      ],
+      "sizes": [],
+      "targetPrice": 4889,
+      "anyDiscount": true
+    },
+    {
+      "id": "urun-8372-239",
+      "type": "product",
+      "label": "Suni Kürk Detaylı Şişme Ceket, siyah 8372/239",
+      "seoId": "08372239",
+      "ref": "8372/239",
+      "slug": "suni-kurk-kombineli-kapitoneli-ceket",
+      "section": "WOMAN",
+      "colorIds": [
+        "800"
+      ],
+      "sizes": [],
+      "targetPrice": 4289,
+      "anyDiscount": true
+    },
+    {
+      "id": "urun-6318-343",
+      "type": "product",
+      "label": "Suni Kürk Ceket, gri marn 6318/343",
+      "seoId": "06318343",
+      "ref": "6318/343",
+      "slug": "suni-kurk-ceket",
+      "section": "WOMAN",
+      "colorIds": [
+        "803"
+      ],
+      "sizes": [],
+      "targetPrice": 4289,
+      "anyDiscount": true
+    },
+    {
+      "id": "urun-3046-365",
+      "type": "product",
+      "label": "Kombine Suni Kürk Ceket, kahverengi 3046/365",
+      "seoId": "03046365",
+      "ref": "3046/365",
+      "slug": "kontrast-suni-kurk-ceket",
+      "section": "WOMAN",
+      "colorIds": [
+        "700"
+      ],
+      "sizes": [],
+      "targetPrice": 2590,
+      "anyDiscount": true
+    },
+    {
+      "id": "urun-4360-244",
+      "type": "product",
+      "label": "ZW Suni Kürk Yakalı Bomber, siyah 4360/244",
+      "seoId": "04360244",
+      "ref": "4360/244",
+      "slug": "zw-collection-suni-kurk-yakali-bomber",
+      "section": "WOMAN",
+      "colorIds": [
+        "800"
+      ],
+      "sizes": [],
+      "targetPrice": 4889,
+      "anyDiscount": true
+    },
+    {
+      "id": "urun-3046-373",
+      "type": "product",
+      "label": "Çift Taraflı Suni Kürk Ceket, kahverengi 3046/373",
+      "seoId": "03046373",
+      "ref": "3046/373",
+      "slug": "cift-tarafli-suni-kurk-ceket",
+      "section": "WOMAN",
+      "colorIds": [
+        "700"
+      ],
+      "sizes": [],
+      "targetPrice": 4289,
+      "anyDiscount": true
+    },
+    {
+      "id": "urun-4968-232",
+      "type": "product",
+      "label": "Suni Kürk Ceket, kahverengi/ekru 4968/232",
+      "seoId": "04968232",
+      "ref": "4968/232",
+      "slug": "suni-kurk-ceket",
+      "section": "WOMAN",
+      "colorIds": [
+        "087"
+      ],
+      "sizes": [],
+      "targetPrice": 4289,
+      "anyDiscount": true
     }
   ],
   "notify": {

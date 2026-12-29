@@ -47,11 +47,14 @@ function validateWatch(watch, index) {
   if (!watch || typeof watch !== 'object') fail(`${path} bir nesne olmalı`);
   if (!WATCH_TYPES.has(watch.type)) fail(`${path}.type "product" ya da "search" olmalı`);
 
+  if (watch.anyDiscount !== undefined && typeof watch.anyDiscount !== 'boolean') fail(`${path}.anyDiscount true ya da false olmalı`);
+
   const common = {
     id: requireString(watch.id, `${path}.id`),
     type: watch.type,
     label: requireString(watch.label, `${path}.label`),
     targetPrice: requirePositiveNumber(watch.targetPrice, `${path}.targetPrice`),
+    anyDiscount: watch.anyDiscount === true,
     section: watch.section ?? 'WOMAN',
     sizes: optionalStringArray(watch.sizes, `${path}.sizes`),
     colorIncludesAny: optionalStringArray(watch.colorIncludesAny, `${path}.colorIncludesAny`),

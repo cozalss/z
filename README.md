@@ -29,6 +29,8 @@ Günlük: `logs\zara-takip.log`
 - `watches[].targetPrice`: hedef fiyat (TL). Bu fiyat ve altı alarm verir.
 - `watches[].sizes`: istediğin bedenler, örn. `["M", "L"]`. Boş bırakılırsa her beden alarm verir.
 - `watches[].colorIncludesAny`: renk adında geçmesi gereken kelimeler.
+- `watches[].anyDiscount`: `true` ise hatırlatma yapılmaz, sonraki her fiyat düşüşü de haber verilir.
+  `targetPrice` normal fiyatın 1 TL altına yazılır; böylece indirimli stok gelince de alarm verir.
 - `type: "product"`: tek bir ürün (referans numarasıyla). `type: "search"`: aramayla bulunan benzer ürünler.
 - `pollSeconds`: kontrol aralığı (saniye). Ürün satıştayken `hotPollSeconds` kullanılır.
 - `healthcheckUrl`: isteğe bağlı. healthchecks.io ping adresi yazarsan, bilgisayar kapanıp kontroller durduğunda o servis seni uyarır.
