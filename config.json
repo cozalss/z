@@ -26,7 +26,10 @@
       "colorIds": [
         "700"
       ],
-      "sizes": [],
+      "sizes": [
+        "XS",
+        "XS-S"
+      ],
       "targetPrice": 800
     },
     {
@@ -51,7 +54,10 @@
         "taba",
         "tütün"
       ],
-      "sizes": [],
+      "sizes": [
+        "XS",
+        "XS-S"
+      ],
       "targetPrice": 800
     },
     {
@@ -65,7 +71,10 @@
       "colorIds": [
         "717"
       ],
-      "sizes": [],
+      "sizes": [
+        "XS",
+        "XS-S"
+      ],
       "targetPrice": 4889,
       "anyDiscount": true
     },
@@ -80,7 +89,10 @@
       "colorIds": [
         "800"
       ],
-      "sizes": [],
+      "sizes": [
+        "XS",
+        "XS-S"
+      ],
       "targetPrice": 4289,
       "anyDiscount": true
     },
@@ -95,7 +107,10 @@
       "colorIds": [
         "803"
       ],
-      "sizes": [],
+      "sizes": [
+        "XS",
+        "XS-S"
+      ],
       "targetPrice": 4289,
       "anyDiscount": true
     },
@@ -110,7 +125,10 @@
       "colorIds": [
         "700"
       ],
-      "sizes": [],
+      "sizes": [
+        "XS",
+        "XS-S"
+      ],
       "targetPrice": 2590,
       "anyDiscount": true
     },
@@ -125,7 +143,10 @@
       "colorIds": [
         "800"
       ],
-      "sizes": [],
+      "sizes": [
+        "XS",
+        "XS-S"
+      ],
       "targetPrice": 4889,
       "anyDiscount": true
     },
@@ -140,7 +161,10 @@
       "colorIds": [
         "700"
       ],
-      "sizes": [],
+      "sizes": [
+        "XS",
+        "XS-S"
+      ],
       "targetPrice": 4289,
       "anyDiscount": true
     },
@@ -155,7 +179,10 @@
       "colorIds": [
         "087"
       ],
-      "sizes": [],
+      "sizes": [
+        "XS",
+        "XS-S"
+      ],
       "targetPrice": 4289,
       "anyDiscount": true
     }

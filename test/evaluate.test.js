@@ -253,3 +253,16 @@ test('an any-discount watch reports every further markdown once and sends no rem
   assert.match(second.events[0].message, /Stokta olan beden: M/);
   assert.deepEqual(same.events, []);
 });
+
+test('an any-discount watch with a wanted size says when only other sizes are left, and rings when it returns', () => {
+  const watch = { ...DISCOUNT_WATCH, sizes: ['XS', 'XS-S'] };
+  const stock = (price, xs) => makeOffer({ price, sizes: [{ name: 'XS', availability: xs, price }, { name: 'M', availability: 'in_stock', price }] });
+  const first = run([stock(3690, 'in_stock')], { listed: true, offers: {} }, NOW, watch);
+  const markdown = run([stock(2590, 'out_of_stock')], first.next, NOW + MINUTE, watch);
+  const restock = run([stock(2590, 'in_stock')], markdown.next, NOW + 2 * MINUTE, watch);
+
+  assert.deepEqual(markdown.events.map((event) => event.type), ['PRICE_DROP']);
+  assert.match(markdown.events[0].message, /\(XS, XS-S\) şu an stokta yok.*Stokta olan beden: M/);
+  assert.deepEqual(restock.events.map((event) => event.type), ['TARGET_HIT']);
+  assert.match(restock.events[0].message, /Alınabilir beden: XS\n/);
+});

@@ -17,8 +17,9 @@ import { fixture, jsonResponse, silentLogger } from './helpers.js';
 const MINUTE = 60_000;
 const START = 1_800_000_000_000;
 const REAL_CONFIG = validateConfig(JSON.parse(readFileSync(new URL('../config.json', import.meta.url), 'utf8')));
-// The simulated Zara knows one product and one search; "any discount" watches have their own tests.
-const CONFIG = { ...REAL_CONFIG, watches: REAL_CONFIG.watches.filter((watch) => !watch.anyDiscount) };
+// The simulated Zara knows one product and one search, and its oracle wants every size: "any discount"
+// watches and size filters have their own tests.
+const CONFIG = { ...REAL_CONFIG, watches: REAL_CONFIG.watches.filter((watch) => !watch.anyDiscount).map((watch) => ({ ...watch, sizes: [] })) };
 const PRODUCT = CONFIG.watches.find((watch) => watch.type === 'product');
 const SEARCH = CONFIG.watches.find((watch) => watch.type === 'search');
 const TARGET = PRODUCT.targetPrice;

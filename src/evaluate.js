@@ -29,15 +29,20 @@ export function matchesWatch(offer, watch) {
   return matchesColor(offer, watch);
 }
 
+/** No size list in the watch means every size is wanted. */
+function isWantedSize(size, watch) {
+  const wanted = (watch.sizes ?? []).map((name) => name.toUpperCase());
+  return wanted.length === 0 || wanted.includes(size.name.toUpperCase());
+}
+
 /** Names of the wanted sizes that are buyable right now at or below the target price. */
 export function sizesAtTarget(offer, watch) {
   if (offer.sizes.length === 0) {
     return offer.price <= watch.targetPrice ? [UNKNOWN_SIZE_LABEL] : [];
   }
-  const wanted = (watch.sizes ?? []).map((size) => size.toUpperCase());
   return offer.sizes
     .filter((size) => isBuyable(size.availability))
-    .filter((size) => wanted.length === 0 || wanted.includes(size.name.toUpperCase()))
+    .filter((size) => isWantedSize(size, watch))
     .filter((size) => size.price <= watch.targetPrice)
     .map((size) => size.name);
 }
@@ -63,8 +68,11 @@ function goalLine(watch) {
 /** An "any discount" note must say whether the coat can be bought: these coats are often sold out. */
 function stockLines(watch, offer) {
   if (!watch.anyDiscount || offer.sizes.length === 0) return [];
-  const buyable = offer.sizes.filter((size) => isBuyable(size.availability)).map((size) => size.name);
-  return [buyable.length > 0 ? `Stokta olan beden: ${buyable.join(', ')}` : 'Şu an hiçbir beden stokta yok. İndirimli stok gelirse ayrıca haber verilir.'];
+  const buyable = offer.sizes.filter((size) => isBuyable(size.availability));
+  const inStock = `Stokta olan beden: ${buyable.map((size) => size.name).join(', ')}`;
+  if (buyable.some((size) => isWantedSize(size, watch))) return [inStock];
+  if (buyable.length === 0) return ['Şu an hiçbir beden stokta yok. İndirimli stok gelirse ayrıca haber verilir.'];
+  return [`İstediğin beden (${watch.sizes.join(', ')}) şu an stokta yok; gelirse ayrıca haber verilir. ${inStock}`];
 }
 
 function targetHitEvent(watch, offer, hitSizes, { isReminder, isWanted }) {
