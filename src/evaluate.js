@@ -30,7 +30,7 @@ export function matchesWatch(offer, watch) {
 }
 
 /** No size list in the watch means every size is wanted. */
-function isWantedSize(size, watch) {
+export function isWantedSize(size, watch) {
   const wanted = (watch.sizes ?? []).map((name) => name.toUpperCase());
   return wanted.length === 0 || wanted.includes(size.name.toUpperCase());
 }

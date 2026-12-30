@@ -16,6 +16,10 @@ on:
         description: 'Telegram a ornek urun fotografli test bildirimi gonder (kontrol yapmaz)'
         type: boolean
         default: false
+      stock_report:
+        description: 'Istedigin bedeni stokta olan urunleri simdi Telegram a gonder'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -56,6 +60,7 @@ jobs:
         env:
           DRY_RUN: ${{ inputs.dry_run }}
           TEST_NOTIFY: ${{ inputs.test_notify }}
+          STOCK_REPORT: ${{ inputs.stock_report }}
           ZARA_DEFER_PING: 'true' # the ping waits for the last step, after the state is saved
           ZARA_TELEGRAM_TOKEN: ${{ secrets.ZARA_TELEGRAM_TOKEN }}
           ZARA_TELEGRAM_CHAT_ID: ${{ secrets.ZARA_TELEGRAM_CHAT_ID }}
@@ -71,6 +76,10 @@ jobs:
           fi
           if [ "$TEST_NOTIFY" = "true" ]; then
             node src/run.js --test-notify
+            exit $?
+          fi
+          if [ "$STOCK_REPORT" = "true" ]; then
+            node src/run.js --stock-report
             exit $?
           fi
           node src/run.js

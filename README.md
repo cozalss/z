@@ -76,6 +76,8 @@ Ne zaman ne olur:
 - İki kontrol arası 60 dakikayı aşarsa "... çalışmadı" uyarısı gelir.
 - Ürünle ilgili alarmlar Telegram'a **ürün fotoğrafıyla** gelir. Fotoğraf Zara'dan indirilemez ya da
   Telegram kabul etmezse alarm aynı metin ve düğmeyle yazılı olarak gider; fotoğraf alarmı hiçbir zaman engellemez.
+- **Stok raporu:** Actions → Takip → Run workflow → "stock_report" işaretlenirse, listedeki ürünlerden istediğin
+  bedeni stokta olanlar fiyatı ne olursa olsun hemen gönderilir (alarmları etkilemez).
 - **Test bildirimi:** Actions → Takip → Run workflow → "test_notify" işaretlenirse, izlenen kabanlardan birinin
   fotoğrafıyla örnek bir bildirim gelir (kontrol yapılmaz).
 

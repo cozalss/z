@@ -3,6 +3,7 @@
 //   node src/run.js --daemon      keep checking every pollSeconds (used by the Windows task / systemd)
 //   node src/run.js --dry-run     one check, print what would be sent, change nothing
 //   node src/run.js --test-notify send a test notification to every configured channel
+//   node src/run.js --stock-report send the followed products that are in stock in a wanted size
 
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,6 +17,7 @@ import { acquireLock, refreshLock } from './lock.js';
 import { createLogger, toLogLine } from './logger.js';
 import { createNotifier } from './notify.js';
 import { loadState, saveState } from './state.js';
+import { sendStockReport } from './stock-report.js';
 import { formatTl } from './text.js';
 import { createZaraClient } from './zara-client.js';
 
@@ -214,6 +216,10 @@ async function main() {
     return;
   }
   const deps = await buildDeps(logger, dryRun);
+  if (flags.has('--stock-report')) {
+    process.exitCode = (await sendStockReport(deps)) ? 0 : 1;
+    return;
+  }
   process.exitCode = flags.has('--test-notify') ? ((await sendTestNotification(deps)) ? 0 : 1) : await runSingleCheck(deps);
 }
 
